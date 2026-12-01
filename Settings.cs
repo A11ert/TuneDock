@@ -34,6 +34,7 @@ public class AppSettings
 
     // Поведение
     public bool HideInFullscreen { get; set; } = true;
+    public bool Autostart { get; set; } = true;   // запускать вместе с Windows
     public string Language { get; set; } = "en";   // "en" английский (по умолчанию), "ru" русский
 }
 

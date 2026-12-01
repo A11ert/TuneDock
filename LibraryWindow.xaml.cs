@@ -223,6 +223,7 @@ public partial class LibraryWindow : Window
             updatingVolume = false;
         }
         MuteButton.ToolTip = Loc.T(muted ? "Unmute" : "Mute");   // подсказка говорит, что сделает клик
+        TickMusic();
         MuteButton.Content = muted || level == 0 ? "" : "";
     }
 
@@ -232,6 +233,31 @@ public partial class LibraryWindow : Window
     {
         if (updatingVolume || !IsLoaded) return;
         Volume.SetLevel((float)(e.NewValue / 100));   // громкость и «включить звук» одним запросом
+    }
+
+    // Громкость только музыки (звук играющей программы, как в микшере громкости Windows)
+    void TickMusic()
+    {
+        var music = Volume.ReadMusic();
+        MusicRow.IsEnabled = music != null;
+        MusicRow.Opacity = music != null ? 1 : 0.4;
+        if (music is not var (level, muted)) { MusicMuteButton.ToolTip = Loc.T("MusicVolumeNone"); return; }
+        if (!MusicSlider.IsMouseCaptureWithin)
+        {
+            updatingVolume = true;
+            MusicSlider.Value = Math.Round(level * 100);
+            updatingVolume = false;
+        }
+        MusicMuteButton.Content = muted || level == 0 ? "" : "";   // перечёркнутый динамик / нота
+        MusicMuteButton.ToolTip = Loc.T("MusicVolume") + " — " + Loc.T(muted ? "Unmute" : "Mute");
+    }
+
+    void OnMusicMute(object s, RoutedEventArgs e) { Volume.ToggleMusicMute(); TickMusic(); }
+
+    void OnMusicVolume(object s, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (updatingVolume || !IsLoaded) return;
+        Volume.SetMusic((float)(e.NewValue / 100));
     }
 
     void OnClose(object s, RoutedEventArgs e) => Close();

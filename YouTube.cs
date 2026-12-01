@@ -62,7 +62,34 @@ static class YouTube
     const string Site = "https://music.youtube.com";
     const string Agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0";
     // Cookie кладём в запрос сами (из встроенного плеера), поэтому свои cookie HttpClient не держит
-    static readonly HttpClient http = new(new HttpClientHandler { UseCookies = false }) { Timeout = TimeSpan.FromSeconds(20) };
+    static readonly HttpClient http = new(new SocketsHttpHandler { UseCookies = false, ConnectCallback = Connect })
+        { Timeout = TimeSpan.FromSeconds(20) };
+
+    // Подключаемся сначала по IPv4, потом по IPv6. Бывает, что IPv6 «есть, но не работает» (роутер, провайдер):
+    // браузер в таком случае быстро переключается сам, а .NET ждал бы до таймаута — и плейлисты «грузились» бы вечно
+    static async ValueTask<Stream> Connect(SocketsHttpConnectionContext context, CancellationToken token)
+    {
+        var addresses = await System.Net.Dns.GetHostAddressesAsync(context.DnsEndPoint.Host, token);
+        Exception? last = null;
+        foreach (var a in addresses.OrderBy(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6))
+        {
+            var socket = new System.Net.Sockets.Socket(a.AddressFamily, System.Net.Sockets.SocketType.Stream, System.Net.Sockets.ProtocolType.Tcp) { NoDelay = true };
+            try
+            {
+                using var limit = CancellationTokenSource.CreateLinkedTokenSource(token);
+                limit.CancelAfter(TimeSpan.FromSeconds(5));   // адрес не отвечает — пробуем следующий
+                await socket.ConnectAsync(new System.Net.IPEndPoint(a, context.DnsEndPoint.Port), limit.Token);
+                return new System.Net.Sockets.NetworkStream(socket, ownsSocket: true);
+            }
+            catch (Exception ex)
+            {
+                socket.Dispose();
+                token.ThrowIfCancellationRequested();   // запрос отменили целиком — дальше не пробуем
+                last = ex;
+            }
+        }
+        throw new HttpRequestException("No reachable address for " + context.DnsEndPoint.Host, last);
+    }
 
     record Session(string Cookie, string Sapisid);
 

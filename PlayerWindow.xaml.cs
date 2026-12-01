@@ -104,6 +104,17 @@ public partial class PlayerWindow : Window
         return instance ??= new PlayerWindow();
     }
 
+    // Все процессы встроенного плеера (звук идёт из одного из них) — для громкости только музыки. Только из UI-потока
+    public static HashSet<int> ProcessIds()
+    {
+        try
+        {
+            var env = instance?.Web.CoreWebView2?.Environment;
+            return env == null ? new() : env.GetProcessInfos().Select(p => p.ProcessId).ToHashSet();
+        }
+        catch { return new(); }   // WebView2 закрылся посреди запроса
+    }
+
     // не запустился — считаем, что встроенного плеера нет (кнопки повтора/перемешать не шлём в пустоту)
     public static bool IsRunning => instance != null && !instance.ready.IsFaulted;
 

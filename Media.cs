@@ -142,7 +142,7 @@ static class Media
             var s = session;   // запоминаем сессию: Attach может подменить её из другого потока
             if (s == null)
             {
-                rawTitle = null; Artist = ""; Cover = null; coverBytes = Array.Empty<byte>(); IsPlaying = false;
+                rawTitle = null; Source = null; Artist = ""; Cover = null; coverBytes = Array.Empty<byte>(); IsPlaying = false;
                 Duration = TimeSpan.Zero; CanSeek = CanShuffle = CanRepeat = IsEmbedded = false;
             }
             else
@@ -167,7 +167,8 @@ static class Media
                 if (!hold) await UpdateTrack(props, media);
 
                 var info = s.GetPlaybackInfo();
-                IsEmbedded = s.SourceAppUserModelId.Contains("msedgewebview2") && PlayerWindow.IsRunning;
+                Source = s.SourceAppUserModelId;
+                IsEmbedded = Source.Contains("msedgewebview2") && PlayerWindow.IsRunning;
                 IsPlaying = info.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
                 CanShuffle = info.Controls.IsShuffleEnabled;
                 CanRepeat = info.Controls.IsRepeatEnabled;
@@ -223,6 +224,9 @@ static class Media
             catch { if (newTrack) { Cover = null; coverBytes = Array.Empty<byte>(); } }
         }
     }
+
+    // Какая программа играет (как её называет Windows: "Spotify.exe", "MSEdge", "Chrome"...) — для громкости только музыки
+    public static string? Source { get; private set; }
 
     // Есть ли сейчас вообще песня (а не «ничего не играет»)
     public static bool HasTrack => rawTitle != null;

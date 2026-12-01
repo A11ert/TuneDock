@@ -17,7 +17,9 @@ static class Loc
         ["Settings"] = ("Settings", "Настройки"),
         ["Mute"] = ("Mute", "Выключить звук"),
         ["Unmute"] = ("Unmute", "Включить звук"),
-        ["SearchHint"] = ("Search YouTube Music…", "Найти в YouTube Music…"),
+        ["MusicVolume"] = ("Music volume", "Громкость музыки"),
+        ["MusicVolumeNone"] = ("Music volume — nothing is playing", "Громкость музыки — сейчас ничего не играет"),
+        ["SearchHint"] =("Search YouTube Music…", "Найти в YouTube Music…"),
         ["Playlists"] = ("Playlists", "Плейлисты"),
         ["Delete"] = ("Remove", "Удалить"),
         ["Back"] = ("Back to playlists", "Назад к плейлистам"),
@@ -118,6 +120,7 @@ static class Loc
         ["ToastTime"] = ("Duration", "Сколько висит"),
         ["HideFullscreen"] = ("Hide in games and fullscreen apps", "Прятать в играх и полноэкранных окнах"),
         ["Language"] = ("Language", "Язык"),
+        ["Autostart"] = ("Start with Windows", "Запускать вместе с Windows"),
     };
 
     public static string T(string key) =>

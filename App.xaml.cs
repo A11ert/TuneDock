@@ -29,6 +29,7 @@ public partial class App : Application
 
         Theme.Start();   // цвета должны быть готовы до того, как откроется первое окно
         Loc.Start();     // тексты на выбранном языке — тоже до первого окна
+        Autostart.Start();
         base.OnStartup(e);
     }
 }

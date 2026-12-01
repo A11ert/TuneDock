@@ -358,6 +358,13 @@
                                 <TextBlock Text="{DynamicResource L.HideFullscreen}" Style="{StaticResource CardText}"/>
                             </DockPanel>
                         </Border>
+                        <Border Style="{StaticResource SettingCard}">
+                            <DockPanel>
+                                <TextBlock Text="&#xE7E8;" Style="{StaticResource CardIcon}"/>
+                                <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" Tag="Autostart" VerticalAlignment="Center"/>
+                                <TextBlock Text="{DynamicResource L.Autostart}" Style="{StaticResource CardText}"/>
+                            </DockPanel>
+                        </Border>
                     </StackPanel>
                 </Grid>
             </ScrollViewer>

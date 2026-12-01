@@ -58,6 +58,15 @@
                         VerticalAlignment="Center" ValueChanged="OnVolume" Margin="0,0,4,0"/>
             </DockPanel>
 
+            <!-- Громкость только музыки (как в микшере громкости): игры и остальные программы не тише и не громче.
+                 Нет звука играющей программы — строка тусклая и не нажимается (не прячем, чтобы окно не прыгало) -->
+            <DockPanel DockPanel.Dock="Top" x:Name="MusicRow" Margin="0,0,0,8">
+                <Button DockPanel.Dock="Left" x:Name="MusicMuteButton" Style="{StaticResource IconButton}" Width="28" Height="28" FontSize="14"
+                        Content="&#xE8D6;" Click="OnMusicMute" Margin="0,0,6,0"/>
+                <Slider x:Name="MusicSlider" Style="{StaticResource ThinSlider}" Minimum="0" Maximum="100"
+                        VerticalAlignment="Center" ValueChanged="OnMusicVolume" Margin="0,0,4,0"/>
+            </DockPanel>
+
             <!-- Поиск -->
             <TextBox DockPanel.Dock="Top" x:Name="SearchBox" Style="{StaticResource Field}" Tag="{DynamicResource L.SearchHint}"
                      KeyDown="OnSearch" Margin="0,0,0,10"/>
