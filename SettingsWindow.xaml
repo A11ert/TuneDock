@@ -1,0 +1,366 @@
+<Window x:Class="TuneDock.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="{DynamicResource L.SettingsTitle}" Width="780" Height="560"
+        WindowStyle="None" ResizeMode="NoResize" WindowStartupLocation="CenterScreen"
+        Background="Transparent" FontFamily="Segoe UI Variable Text, Segoe UI" Foreground="{DynamicResource Fg}" FontSize="13">
+    <WindowChrome.WindowChrome>
+        <WindowChrome GlassFrameThickness="-1" CaptionHeight="0" ResizeBorderThickness="0" UseAeroCaptionButtons="False"/>
+    </WindowChrome.WindowChrome>
+
+    <!-- Как у FluentFlyout: слева разделы, справа страница, каждая настройка — в своей карточке.
+         Какая настройка за что отвечает — написано в Tag: "Имя:значение" для вариантов, "Имя" для переключателей и ползунков. -->
+    <Window.Resources>
+        <!-- Пункт меню слева: при выборе — подсветка и полоска цвета акцента -->
+        <Style x:Key="NavItem" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{DynamicResource Fg}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Margin" Value="0,0,0,2"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Grid>
+                            <Border x:Name="Bg" Background="Transparent" CornerRadius="6" Padding="12,9">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="{TemplateBinding Tag}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"
+                                               VerticalAlignment="Center" Margin="0,0,14,0"/>
+                                    <ContentPresenter VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Border>
+                            <Border x:Name="Pill" Width="3" Height="16" CornerRadius="1.5" HorizontalAlignment="Left"
+                                    Background="{DynamicResource Accent}" Opacity="0"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Hover}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource Card}"/>
+                                <Setter TargetName="Pill" Property="Opacity" Value="1"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Карточка одной настройки -->
+        <Style x:Key="SettingCard" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource Card}"/>
+            <Setter Property="CornerRadius" Value="6"/>
+            <Setter Property="Padding" Value="16,12"/>
+            <Setter Property="Margin" Value="0,0,0,4"/>
+            <Setter Property="MinHeight" Value="60"/>
+        </Style>
+        <Style x:Key="CardIcon" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
+            <Setter Property="FontSize" Value="18"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="0,0,16,0"/>
+            <Setter Property="DockPanel.Dock" Value="Left"/>
+        </Style>
+        <Style x:Key="CardText" TargetType="TextBlock">
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <Style x:Key="Pill" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource Hover}"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Padding" Value="2"/>
+            <Setter Property="DockPanel.Dock" Value="Right"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="PageTitle" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="24"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Margin" Value="0,0,0,18"/>
+        </Style>
+    </Window.Resources>
+
+    <Border Background="{DynamicResource Tint}">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="230"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Левая колонка: название и разделы. За неё можно таскать окно -->
+            <DockPanel Background="Transparent" MouseLeftButtonDown="OnDrag" Margin="12,14,8,12">
+                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="8,2,0,18">
+                    <TextBlock Text="&#xE8D6;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="16"
+                               Foreground="{DynamicResource Accent}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <TextBlock Text="TuneDock" FontSize="13" VerticalAlignment="Center"/>
+                </StackPanel>
+                <StackPanel>
+                    <RadioButton Style="{StaticResource NavItem}" GroupName="Nav" Tag="&#xE790;" Content="{DynamicResource L.NavLook}" Checked="OnNav" x:Name="NavLook" IsChecked="True"/>
+                    <RadioButton Style="{StaticResource NavItem}" GroupName="Nav" Tag="&#xE768;" Content="{DynamicResource L.NavMini}" Checked="OnNav" x:Name="NavMini"/>
+                    <RadioButton Style="{StaticResource NavItem}" GroupName="Nav" Tag="&#xE75B;" Content="{DynamicResource L.NavBar}" Checked="OnNav" x:Name="NavBar"/>
+                    <RadioButton Style="{StaticResource NavItem}" GroupName="Nav" Tag="&#xEA8F;" Content="{DynamicResource L.NavToast}" Checked="OnNav" x:Name="NavToast"/>
+                    <RadioButton Style="{StaticResource NavItem}" GroupName="Nav" Tag="&#xE713;" Content="{DynamicResource L.NavSystem}" Checked="OnNav" x:Name="NavSystem"/>
+                </StackPanel>
+            </DockPanel>
+
+            <!-- Правая колонка: страница выбранного раздела -->
+            <Button Grid.Column="1" Style="{StaticResource IconButton}" FontSize="12" Content="&#xE8BB;" Click="OnClose" ToolTip="{DynamicResource L.Close}"
+                    HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,10,10,0" Panel.ZIndex="1"/>
+            <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" Padding="16,22,28,16">
+                <Grid x:Name="Root">
+
+                    <!-- Внешний вид -->
+                    <StackPanel x:Name="PageLook">
+                        <TextBlock Text="{DynamicResource L.NavLook}" Style="{StaticResource PageTitle}"/>
+                        <Border Style="{StaticResource SettingCard}">
+                            <DockPanel>
+                                <TextBlock Text="&#xE793;" Style="{StaticResource CardIcon}"/>
+                                <Border Style="{StaticResource Pill}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton Style="{StaticResource Segment}" GroupName="Theme" Tag="Theme:0" Content="{DynamicResource L.LikeWindows}"/>
+                                        <RadioButton Style="{StaticResource Segment}" GroupName="Theme" Tag="Theme:1" Content="{DynamicResource L.Light}"/>
+                                        <RadioButton Style="{StaticResource Segment}" GroupName="Theme" Tag="Theme:2" Content="{DynamicResource L.Dark}"/>
+                                    </StackPanel>
+                                </Border>
+                                <TextBlock Text="{DynamicResource L.Theme}" Style="{StaticResource CardText}"/>
+                            </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource SettingCard}">
+                            <DockPanel>
+                                <TextBlock Text="&#xE7F4;" Style="{StaticResource CardIcon}"/>
+                                <Border Style="{StaticResource Pill}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton Style="{StaticResource Segment}" GroupName="Backdrop" Tag="Backdrop:1" Content="{DynamicResource L.Glass}"/>
+                                        <RadioButton Style="{StaticResource Segment}" GroupName="Backdrop" Tag="Backdrop:0" Content="Mica"/>
+                                        <RadioButton Style="{StaticResource Segment}" GroupName="Backdrop" Tag="Backdrop:2" Content="Mica Alt"/>
+                                        <RadioButton Style="{StaticResource Segment}" GroupName="Backdrop" Tag="Backdrop:3" Content="{DynamicResource L.Solid}"/>
+                                    </StackPanel>
+                                </Border>
+                                <TextBlock Text="{DynamicResource L.Backdrop}" Style="{StaticResource CardText}"/>
+                            </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource SettingCard}">
+                            <DockPanel>
+                                <TextBlock Text="&#xE706;" Style="{StaticResource CardIcon}"/>
+                                <TextBlock DockPanel.Dock="Right" x:Name="TintValue" Width="40" TextAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource Fg2}"/>
+                                <Slider DockPanel.Dock="Right" Width="180" Style="{StaticResource ThinSlider}" Minimum="0" Maximum="80"
+                                        Tag="Tint" VerticalAlignment="Center"/>
+                                <TextBlock Text="{DynamicResource L.Tint}" Style="{StaticResource CardText}"/>
+                            </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource SettingCard}">
+                            <DockPanel>
+                                <TextBlock Text="&#xE739;" Style="{StaticResource CardIcon}"/>
+                                <Border Style="{StaticResource Pill}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton Style="{StaticResource Segment}" GroupName="Corners" Tag="Corners:0" Content="{DynamicResource L.Round}"/>
+                                        <RadioButton Style="{StaticResource Segment}" GroupName="Corners" Tag="Corners:1" Content="{DynamicResource L.Slight}"/>
+                                        <RadioButton Style="{StaticResource Segment}" GroupName="Corners" Tag="Corners:2" Content="{DynamicResource L.Square}"/>
+                                    </StackPanel>
+                                </Border>
+                                <TextBlock Text="{DynamicResource L.Corners}" Style="{StaticResource CardText}"/>
+                            </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource SettingCard}">
+                            <DockPanel>
+                                <TextBlock Text="&#xE790;" Style="{StaticResource CardIcon}"/>
+                                <StackPanel>
+                                    <TextBlock Text="{DynamicResource L.Accent}" Margin="0,0,0,10"/>
+                                    <WrapPanel>
+                                        <Border Style="{StaticResource Pill}" Margin="0,0,10,0">
+                                            <RadioButton Style="{StaticResource Segment}" GroupName="Accent" Tag="Accent:" Content="{DynamicResource L.LikeWindows}"/>
+                                        </Border>
+                                        <RadioButton Style="{StaticResource Swatch}" GroupName="Accent" Tag="Accent:#4CC2FF" Background="#4CC2FF"/>
+                                        <RadioButton Style="{StaticResource Swatch}" GroupName="Accent" Tag="Accent:#9A7DFF" Background="#9A7DFF"/>
+                                        <RadioButton Style="{StaticResource Swatch}" GroupName="Accent" Tag="Accent:#FF7AB6" Background="#FF7AB6"/>
+                                        <RadioButton Style="{StaticResource Swatch}" GroupName="Accent" Tag="Accent:#F05454" Background="#F05454"/>
+                                        <RadioButton Style="{StaticResource Swatch}" GroupName="Accent" Tag="Accent:#FF8C42" Background="#FF8C42"/>
+                                        <RadioButton Style="{StaticResource Swatch}" GroupName="Accent" Tag="Accent:#FFD23F" Background="#FFD23F"/>
+                                        <RadioButton Style="{StaticResource Swatch}" GroupName="Accent" Tag="Accent:#4ADE80" Background="#4ADE80"/>
+                                        <RadioButton Style="{StaticResource Swatch}" GroupName="Accent" Tag="Accent:#E5E5E5" Background="#E5E5E5"/>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource SettingCard}">
+                            <DockPanel>
+                                <TextBlock Text="&#xE916;" Style="{StaticResource CardIcon}"/>
+                                <Border Style="{StaticResource Pill}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton Style="{StaticResource Segment}" GroupName="AnimSpeed" Tag="AnimSpeed:0" Content="{DynamicResource L.Off}"/>
+                                        <RadioButton Style="{StaticResource Segment}" GroupName="AnimSpeed" Tag="AnimSpeed:1" Content="{DynamicResource L.Fast}"/>
+                                        <RadioButton Style="{StaticResource Segment}" GroupName="AnimSpeed" Tag="AnimSpeed:2" Content="{DynamicResource L.Normal}"/>
+                                        <RadioButton Style="{StaticResource Segment}" GroupName="AnimSpeed" Tag="AnimSpeed:3" Content="{DynamicResource L.Slow}"/>
+                                    </StackPanel>
+                                </Border>
+                                <TextBlock Text="{DynamicResource L.Animations}" Style="{StaticResource CardText}"/>
+                            </DockPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- Мини-плеер -->
+                    <StackPanel x:Name="PageMini" Visibility="Collapsed">
+                        <TextBlock Text="{DynamicResource L.NavMini}" Style="{StaticResource PageTitle}"/>
+                        <Border Style="{StaticResource SettingCard}">
+                            <DockPanel>
+                                <TextBlock Text="&#xE740;" Style="{StaticResource CardIcon}"/>
+                                <Border Style="{StaticResource Pill}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton Style="{StaticResource Segment}" GroupName="Size" Tag="Size:0" Content="{DynamicResource L.Compact}"/>
+                                        <RadioButton Style="{StaticResource Segment}" GroupName="Size" Tag="Size:1" Content="{DynamicResource L.Regular}"/>
+                                        <RadioButton Style="{StaticResource Segment}" GroupName="Size" Tag="Size:2" Content="{DynamicResource L.Large}"/>
+                                    </StackPanel>
+                                </Border>
+                                <TextBlock Text="{DynamicResource L.Size}" Style="{StaticResource CardText}"/>
+                            </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource SettingCard}">
+                            <DockPanel>
+                                <TextBlock Text="&#xE916;" Style="{StaticResource CardIcon}"/>
+                                <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" Tag="ShowSeekbar" VerticalAlignment="Center"/>
+                                <TextBlock Text="{DynamicResource L.Seekbar}" Style="{StaticResource CardText}"/>
+                            </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource SettingCard}">
+                            <DockPanel>
+                                <TextBlock Text="&#xE8EE;" Style="{StaticResource CardIcon}"/>
+                                <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" Tag="ShowRepeatShuffle" VerticalAlignment="Center"/>
+                                <TextBlock Text="{DynamicResource L.RepeatShuffleButtons}" Style="{StaticResource CardText}"/>
+                            </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource SettingCard}">
+                            <DockPanel>
+                                <TextBlock Text="&#xE9D9;" Style="{StaticResource CardIcon}"/>
+                                <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" Tag="Equalizer" VerticalAlignment="Center"/>
+                                <TextBlock Text="{DynamicResource L.Equalizer}" Style="{StaticResource CardText}"/>
+                            </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource SettingCard}">
+                            <DockPanel>
+                                <TextBlock Text="&#xE8D2;" Style="{StaticResource CardIcon}"/>
+                                <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" Tag="Marquee" VerticalAlignment="Center"/>
+                                <TextBlock Text="{DynamicResource L.Marquee}" Style="{StaticResource CardText}"/>
+                            </DockPanel>
+                        </Border>
+                        <!-- Фон из обложки: стили как во FluentFlyout -->
+                        <Border Style="{StaticResource SettingCard}">
+                            <DockPanel>
+                                <TextBlock Text="&#xEB9F;" Style="{StaticResource CardIcon}"/>
+                                <Border Style="{StaticResource Pill}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton Style="{StaticResource Segment}" GroupName="MiniBackground" Tag="MiniBackground:0" Content="{DynamicResource L.Off}"/>
+                                        <RadioButton Style="{StaticResource Segment}" GroupName="MiniBackground" Tag="MiniBackground:1" Content="{DynamicResource L.BgStyle1}"/>
+                                        <RadioButton Style="{StaticResource Segment}" GroupName="MiniBackground" Tag="MiniBackground:2" Content="{DynamicResource L.BgStyle2}"/>
+                                        <RadioButton Style="{StaticResource Segment}" GroupName="MiniBackground" Tag="MiniBackground:3" Content="{DynamicResource L.BgStyle3}"/>
+                                    </StackPanel>
+                                </Border>
+                                <TextBlock Text="{DynamicResource L.Background}" Style="{StaticResource CardText}"/>
+                            </DockPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- Панель задач -->
+                    <StackPanel x:Name="PageBar" Visibility="Collapsed">
+                        <TextBlock Text="{DynamicResource L.NavBar}" Style="{StaticResource PageTitle}"/>
+                        <TextBlock Text="{DynamicResource L.TaskbarHint}"
+                                   Foreground="{DynamicResource Fg2}" TextWrapping="Wrap" Margin="0,-8,0,14"/>
+                        <Border Style="{StaticResource SettingCard}">
+                            <DockPanel>
+                                <TextBlock Text="&#xE75B;" Style="{StaticResource CardIcon}"/>
+                                <Border Style="{StaticResource Pill}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton Style="{StaticResource Segment}" GroupName="TaskbarPosition" Tag="TaskbarPosition:0" Content="{DynamicResource L.Left}"/>
+                                        <RadioButton Style="{StaticResource Segment}" GroupName="TaskbarPosition" Tag="TaskbarPosition:1" Content="{DynamicResource L.Center}"/>
+                                        <RadioButton Style="{StaticResource Segment}" GroupName="TaskbarPosition" Tag="TaskbarPosition:2" Content="{DynamicResource L.ByClock}"/>
+                                        <RadioButton Style="{StaticResource Segment}" GroupName="TaskbarPosition" Tag="TaskbarPosition:3" Content="{DynamicResource L.WhereDropped}"/>
+                                    </StackPanel>
+                                </Border>
+                                <TextBlock Text="{DynamicResource L.WidgetPos}" Style="{StaticResource CardText}"/>
+                            </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource SettingCard}">
+                            <DockPanel>
+                                <TextBlock Text="&#xE768;" Style="{StaticResource CardIcon}"/>
+                                <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" Tag="TaskbarControls" VerticalAlignment="Center"/>
+                                <TextBlock Text="{DynamicResource L.WidgetButtons}" Style="{StaticResource CardText}"/>
+                            </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource SettingCard}">
+                            <DockPanel>
+                                <TextBlock Text="&#xEB9F;" Style="{StaticResource CardIcon}"/>
+                                <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" Tag="TaskbarBlur" VerticalAlignment="Center"/>
+                                <TextBlock Text="{DynamicResource L.WidgetBlur}" Style="{StaticResource CardText}"/>
+                            </DockPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- Уведомления -->
+                    <StackPanel x:Name="PageToast" Visibility="Collapsed">
+                        <TextBlock Text="{DynamicResource L.NavToast}" Style="{StaticResource PageTitle}"/>
+                        <Border Style="{StaticResource SettingCard}">
+                            <DockPanel>
+                                <TextBlock Text="&#xEA8F;" Style="{StaticResource CardIcon}"/>
+                                <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" Tag="ToastEnabled" VerticalAlignment="Center"/>
+                                <TextBlock Text="{DynamicResource L.ShowToast}" Style="{StaticResource CardText}"/>
+                            </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource SettingCard}">
+                            <DockPanel>
+                                <TextBlock Text="&#xE81E;" Style="{StaticResource CardIcon}"/>
+                                <StackPanel>
+                                    <TextBlock Text="{DynamicResource L.WhereShow}" Margin="0,0,0,10"/>
+                                    <Border Style="{StaticResource Pill}" HorizontalAlignment="Left">
+                                        <UniformGrid Columns="3">
+                                            <RadioButton Style="{StaticResource Segment}" GroupName="ToastPosition" Tag="ToastPosition:3" Content="{DynamicResource L.TopLeft}"/>
+                                            <RadioButton Style="{StaticResource Segment}" GroupName="ToastPosition" Tag="ToastPosition:4" Content="{DynamicResource L.Top}"/>
+                                            <RadioButton Style="{StaticResource Segment}" GroupName="ToastPosition" Tag="ToastPosition:5" Content="{DynamicResource L.TopRight}"/>
+                                            <RadioButton Style="{StaticResource Segment}" GroupName="ToastPosition" Tag="ToastPosition:0" Content="{DynamicResource L.BottomLeft}"/>
+                                            <RadioButton Style="{StaticResource Segment}" GroupName="ToastPosition" Tag="ToastPosition:1" Content="{DynamicResource L.Bottom}"/>
+                                            <RadioButton Style="{StaticResource Segment}" GroupName="ToastPosition" Tag="ToastPosition:2" Content="{DynamicResource L.BottomRight}"/>
+                                        </UniformGrid>
+                                    </Border>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource SettingCard}">
+                            <DockPanel>
+                                <TextBlock Text="&#xE916;" Style="{StaticResource CardIcon}"/>
+                                <Border Style="{StaticResource Pill}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton Style="{StaticResource Segment}" GroupName="ToastSeconds" Tag="ToastSeconds:2" Content="{DynamicResource L.Sec2}"/>
+                                        <RadioButton Style="{StaticResource Segment}" GroupName="ToastSeconds" Tag="ToastSeconds:3" Content="{DynamicResource L.Sec3}"/>
+                                        <RadioButton Style="{StaticResource Segment}" GroupName="ToastSeconds" Tag="ToastSeconds:5" Content="{DynamicResource L.Sec5}"/>
+                                    </StackPanel>
+                                </Border>
+                                <TextBlock Text="{DynamicResource L.ToastTime}" Style="{StaticResource CardText}"/>
+                            </DockPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- Система -->
+                    <StackPanel x:Name="PageSystem" Visibility="Collapsed">
+                        <TextBlock Text="{DynamicResource L.NavSystem}" Style="{StaticResource PageTitle}"/>
+                        <!-- Язык: названия языков не переводим — каждый написан на своём языке -->
+                        <Border Style="{StaticResource SettingCard}">
+                            <DockPanel>
+                                <TextBlock Text="&#xF2B7;" Style="{StaticResource CardIcon}"/>
+                                <Border Style="{StaticResource Pill}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton Style="{StaticResource Segment}" GroupName="Language" Tag="Language:en" Content="English"/>
+                                        <RadioButton Style="{StaticResource Segment}" GroupName="Language" Tag="Language:ru" Content="Русский"/>
+                                    </StackPanel>
+                                </Border>
+                                <TextBlock Text="{DynamicResource L.Language}" Style="{StaticResource CardText}"/>
+                            </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource SettingCard}">
+                            <DockPanel>
+                                <TextBlock Text="&#xE7FC;" Style="{StaticResource CardIcon}"/>
+                                <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" Tag="HideInFullscreen" VerticalAlignment="Center"/>
+                                <TextBlock Text="{DynamicResource L.HideFullscreen}" Style="{StaticResource CardText}"/>
+                            </DockPanel>
+                        </Border>
+                    </StackPanel>
+                </Grid>
+            </ScrollViewer>
+        </Grid>
+    </Border>
+</Window>

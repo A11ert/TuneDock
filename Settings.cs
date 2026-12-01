@@ -1,0 +1,68 @@
+using System.IO;
+using System.Text.Json;
+
+namespace TuneDock;
+
+// Все настройки программы. Числа — это номер варианта в окне настроек (0, 1, 2...)
+public class AppSettings
+{
+    // Внешний вид
+    public int Theme { get; set; } = 0;        // 0 как в Windows, 1 светлая, 2 тёмная
+    public int Backdrop { get; set; } = 1;     // 0 Mica, 1 Acrylic (стекло), 2 Mica Alt, 3 без эффекта
+    public int Tint { get; set; } = 20;        // затемнение фона, %
+    public string Accent { get; set; } = "";   // "" — цвет Windows, иначе #RRGGBB
+    public int Corners { get; set; } = 0;      // 0 скруглённые, 1 слегка, 2 прямые
+    public int Size { get; set; } = 1;         // 0 компактный, 1 обычный, 2 крупный
+    public int AnimSpeed { get; set; } = 2;    // 0 выкл, 1 быстро, 2 обычно, 3 медленно
+
+    // Мини-плеер
+    public bool ShowSeekbar { get; set; } = true;
+    public bool ShowRepeatShuffle { get; set; } = true;
+    public bool Equalizer { get; set; } = true;
+    public bool Marquee { get; set; } = true;
+    public int MiniBackground { get; set; } = 1;   // фон из обложки: 0 нет, 1-3 — стили как во FluentFlyout
+
+    // Виджет в панели задач
+    public int TaskbarPosition { get; set; } = 2;     // 0 слева, 1 по центру, 2 у часов, 3 где отпустил
+    public bool TaskbarControls { get; set; } = true; // кнопки назад/играть/вперёд
+    public bool TaskbarBlur { get; set; } = true;     // размытая обложка как фон
+
+    // Уведомление о смене трека
+    public bool ToastEnabled { get; set; } = true;
+    public int ToastPosition { get; set; } = 1;   // 0 снизу слева, 1 снизу по центру, 2 снизу справа, 3-5 то же сверху
+    public int ToastSeconds { get; set; } = 3;
+
+    // Поведение
+    public bool HideInFullscreen { get; set; } = true;
+    public string Language { get; set; } = "en";   // "en" английский (по умолчанию), "ru" русский
+}
+
+static class Settings
+{
+    static readonly string File_ = Path.Combine(YouTube.Folder, "settings.json");
+
+    public static AppSettings Current { get; private set; } = Load();
+
+    // Что-то поменяли в окне настроек — все окна перерисовываются
+    public static event Action? Changed;
+
+    // Поменять одну настройку по имени (окно настроек так проще: имя лежит прямо в XAML)
+    public static void Set(string name, object value)
+    {
+        var prop = typeof(AppSettings).GetProperty(name)!;
+        prop.SetValue(Current, Convert.ChangeType(value, prop.PropertyType));
+        Save();
+        Changed?.Invoke();
+    }
+
+    public static object Get(string name) => typeof(AppSettings).GetProperty(name)!.GetValue(Current)!;
+
+    static AppSettings Load()
+    {
+        try { return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(File_)) ?? new(); }
+        catch { return new(); }   // первый запуск — всё по умолчанию
+    }
+
+    // Не смогли записать (файл занят, диск полон) — настройка всё равно действует до перезапуска
+    static void Save() => Cache.SafeWrite(File_, JsonSerializer.Serialize(Current));
+}

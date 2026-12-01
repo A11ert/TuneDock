@@ -1,0 +1,13 @@
+# Сборка
+bin/
+obj/
+.vs/
+*.user
+
+# Ключ Google и вход — никогда не в репозиторий (они лежат в %AppData%\TuneDock, но на всякий случай)
+client_secret*.json
+google-token/
+
+# Готовые архивы и старые скриншоты
+*.zip
+screenshot.png

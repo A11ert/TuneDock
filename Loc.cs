@@ -1,0 +1,152 @@
+using System.Windows;
+
+namespace TuneDock;
+
+// Языки программы. В XAML тексты берутся как {DynamicResource L.Ключ}, в коде — Loc.T("Ключ").
+// Язык меняется в настройках и применяется сразу, без перезапуска
+static class Loc
+{
+    public static bool English => Settings.Current.Language != "ru";
+
+    static readonly Dictionary<string, (string En, string Ru)> texts = new()
+    {
+        // Общее
+        ["Close"] = ("Close (Esc)", "Закрыть (Esc)"),
+        ["MyMusic"] = ("My music", "Моя музыка"),
+        ["OpenYTM"] = ("Open YouTube Music", "Открыть YouTube Music"),
+        ["Settings"] = ("Settings", "Настройки"),
+        ["Mute"] = ("Mute", "Выключить звук"),
+        ["Unmute"] = ("Unmute", "Включить звук"),
+        ["SearchHint"] = ("Search YouTube Music…", "Найти в YouTube Music…"),
+        ["Playlists"] = ("Playlists", "Плейлисты"),
+        ["Delete"] = ("Remove", "Удалить"),
+        ["Back"] = ("Back to playlists", "Назад к плейлистам"),
+        ["PlayAll"] = ("Play all", "Играть всё"),
+        ["Previous"] = ("Previous", "Предыдущий"),
+        ["Next"] = ("Next", "Следующий"),
+        ["Repeat"] = ("Repeat", "Повтор"),
+        ["Shuffle"] = ("Shuffle", "Перемешать"),
+        ["NotSupported"] = ("Not available in this player (browsers don't allow it)",
+                            "Этот плеер так не умеет (браузеры не дают)"),
+        ["Pause"] = ("Pause", "Пауза"),
+        ["Play"] = ("Play", "Играть"),
+        ["NowPlaying"] = ("Now playing", "Сейчас играет"),
+        ["TaskbarWidget"] = ("TuneDock — taskbar", "TuneDock — панель задач"),
+        ["NothingPlaying"] = ("Nothing playing", "Ничего не играет"),
+        ["Untitled"] = ("Untitled", "Без названия"),
+        ["LikedMusic"] = ("Liked music", "Понравившаяся музыка"),
+
+        // Окно плейлистов
+        ["RefreshPlaylists"] = ("Refresh playlists", "Обновить плейлисты"),
+        ["SignInGoogle"] = ("Sign in with Google", "Войти через Google"),
+        ["PutSecret"] = ("Put client_secret.json here (see README)", "Положите сюда client_secret.json (см. README)"),
+        ["Loading"] = ("Loading…", "Загружаю…"),
+        ["Failed"] = ("Failed: ", "Не получилось: "),
+        ["SignInAgain"] = ("Sign-in expired — sign in again", "Вход устарел — войдите снова"),
+        ["SignInToSeeSongs"] = ("Sign in with Google (person icon) to see the songs. “Play all” works anyway.",
+                                "Чтобы увидеть песни, войдите через Google (значок человека). «Играть всё» работает и так."),
+        ["LoadingSongs"] = ("Loading songs…", "Загружаю песни…"),
+        ["LoadFailed"] = ("Couldn't load: ", "Не получилось загрузить: "),
+        ["EmptyPlaylist"] = ("Playlist is empty", "Плейлист пуст"),
+        ["NotSignedYTM"] = ("Not signed in to YouTube Music — use ↗ (private playlists may not play)",
+                            "Не вошли в YouTube Music — кнопка ↗ (личные плейлисты без входа могут не играть)"),
+
+        // Меню в трее
+        ["TrayToggle"] = ("Show / hide mini player", "Показать / скрыть мини-плеер"),
+        ["TraySignOut"] = ("Sign out of Google", "Выйти из Google"),
+        ["TrayExit"] = ("Exit", "Выход"),
+
+        // Настройки
+        ["SettingsTitle"] = ("TuneDock settings", "Настройки TuneDock"),
+        ["NavLook"] = ("Appearance", "Внешний вид"),
+        ["NavMini"] = ("Mini player", "Мини-плеер"),
+        ["NavBar"] = ("Taskbar", "Панель задач"),
+        ["NavToast"] = ("Notifications", "Уведомления"),
+        ["NavSystem"] = ("System", "Система"),
+        ["LikeWindows"] = ("Use Windows", "Как в Windows"),
+        ["Light"] = ("Light", "Светлая"),
+        ["Dark"] = ("Dark", "Тёмная"),
+        ["Theme"] = ("Theme", "Тема"),
+        ["Glass"] = ("Acrylic", "Стекло"),
+        ["Solid"] = ("Solid", "Сплошной"),
+        ["Backdrop"] = ("Window background", "Фон окон"),
+        ["Tint"] = ("Background dimming", "Затемнение фона"),
+        ["Round"] = ("Round", "Круглые"),
+        ["Slight"] = ("Slight", "Слегка"),
+        ["Square"] = ("Square", "Прямые"),
+        ["Corners"] = ("Window corners", "Углы окон"),
+        ["Accent"] = ("Accent color", "Цвет акцента"),
+        ["Off"] = ("Off", "Выкл"),
+        ["Fast"] = ("Fast", "Быстро"),
+        ["Normal"] = ("Normal", "Обычно"),
+        ["Slow"] = ("Slow", "Медленно"),
+        ["Animations"] = ("Animations", "Анимации"),
+        ["Compact"] = ("Compact", "Компактный"),
+        ["Regular"] = ("Regular", "Обычный"),
+        ["Large"] = ("Large", "Крупный"),
+        ["Size"] = ("Size", "Размер"),
+        ["Seekbar"] = ("Seek bar", "Перемотка"),
+        ["RepeatShuffleButtons"] = ("Repeat and shuffle buttons", "Кнопки повтора и перемешивания"),
+        ["Equalizer"] = ("Equalizer on the cover", "Эквалайзер на обложке"),
+        ["Marquee"] = ("Scroll long titles", "Бегущая строка для длинных названий"),
+        ["Background"] = ("Background from the cover", "Фон из обложки"),
+        ["BgStyle1"] = ("Style 1", "Стиль 1"),
+        ["BgStyle2"] = ("Style 2", "Стиль 2"),
+        ["BgStyle3"] = ("Style 3", "Стиль 3"),
+        ["TaskbarHint"] = ("Drag the mini player down onto the taskbar to turn it into a widget. Drag it back up to get the regular player.",
+                           "Перетащите мини-плеер вниз на панель задач — он станет виджетом в ней. Вытащите вверх — снова обычный."),
+        ["Left"] = ("Left", "Слева"),
+        ["Center"] = ("Center", "По центру"),
+        ["ByClock"] = ("By the clock", "У часов"),
+        ["WhereDropped"] = ("Where I drop it", "Где отпустил"),
+        ["WidgetPos"] = ("Widget position", "Где стоит виджет"),
+        ["WidgetButtons"] = ("Previous / play / next buttons", "Кнопки назад / играть / вперёд"),
+        ["WidgetBlur"] = ("Blurred cover as background", "Размытая обложка как фон"),
+        ["ShowToast"] = ("Show a notification when the track changes", "Показывать уведомление о смене трека"),
+        ["WhereShow"] = ("Position", "Где показывать"),
+        ["TopLeft"] = ("Top left", "Сверху слева"),
+        ["Top"] = ("Top", "Сверху"),
+        ["TopRight"] = ("Top right", "Сверху справа"),
+        ["BottomLeft"] = ("Bottom left", "Снизу слева"),
+        ["Bottom"] = ("Bottom", "Снизу"),
+        ["BottomRight"] = ("Bottom right", "Снизу справа"),
+        ["Sec2"] = ("2 s", "2 с"),
+        ["Sec3"] = ("3 s", "3 с"),
+        ["Sec5"] = ("5 s", "5 с"),
+        ["ToastTime"] = ("Duration", "Сколько висит"),
+        ["HideFullscreen"] = ("Hide in games and fullscreen apps", "Прятать в играх и полноэкранных окнах"),
+        ["Language"] = ("Language", "Язык"),
+    };
+
+    public static string T(string key) =>
+        texts.TryGetValue(key, out var t) ? (English ? t.En : t.Ru) : key;
+
+    // 1 song / 5 songs;  1 песня, 3 песни, 5 песен, 21 песня
+    public static string Songs(int n)
+    {
+        if (English) return n == 1 ? "1 song" : $"{n} songs";
+        var word = (n % 10 == 1 && n % 100 != 11) ? "песня"
+                 : (n % 10 is >= 2 and <= 4 && n % 100 is < 12 or > 14) ? "песни"
+                 : "песен";
+        return $"{n} {word}";
+    }
+
+    // Кладём все тексты в ресурсы приложения — окна берут их через DynamicResource и обновляются сами
+    static bool? applied;   // язык, тексты которого уже лежат в ресурсах (null — ещё ни разу)
+
+    public static void Apply()
+    {
+        // Settings.Changed приходит на любую настройку (например, ползунок оттенка) —
+        // если язык не менялся, ~100 ресурсов не трогаем, иначе окна зря перерисовываются
+        if (applied == English) return;
+        applied = English;
+        foreach (var (key, t) in texts)
+            Application.Current.Resources["L." + key] = English ? t.En : t.Ru;
+    }
+
+    public static void Start()
+    {
+        Apply();
+        Settings.Changed += Apply;
+    }
+}
