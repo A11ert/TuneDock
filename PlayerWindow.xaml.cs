@@ -45,10 +45,35 @@ public partial class PlayerWindow : Window
     // Вошёл ли пользователь в YouTube Music внутри программы (у вошедших есть cookie SAPISID)
     public static async Task<bool> IsSignedIn()
     {
+        var cookies = await Cookies();
+        return cookies.ContainsKey("SAPISID") || cookies.ContainsKey("__Secure-3PAPISID");
+    }
+
+    // Cookie YouTube Music из встроенного плеера (имя → значение). Браузером управляем только из UI-потока
+    public static async Task<Dictionary<string, string>> Cookies()
+    {
         var p = Get();
         await p.ready;
-        var cookies = await p.Web.CoreWebView2.CookieManager.GetCookiesAsync("https://music.youtube.com");
-        return cookies.Any(c => c.Name is "SAPISID" or "__Secure-3PAPISID");
+        return await p.Dispatcher.InvokeAsync(async () =>
+        {
+            var list = await p.Web.CoreWebView2.CookieManager.GetCookiesAsync("https://music.youtube.com");
+            var result = new Dictionary<string, string>();
+            foreach (var c in list) result.TryAdd(c.Name, c.Value);   // одинаковые имена с разных доменов — берём первое
+            return result;
+        }).Task.Unwrap();
+    }
+
+    // Выйти из YouTube Music внутри программы: стираем cookie и перезагружаем страницу
+    public static async void SignOut()
+    {
+        try
+        {
+            var p = Get();   // плеер ещё не запускался — запускаем, иначе cookie останутся в его профиле
+            await p.ready;
+            p.Web.CoreWebView2.CookieManager.DeleteAllCookies();
+            p.Web.CoreWebView2.Navigate("https://music.youtube.com/");
+        }
+        catch { }   // WebView2 не запустился — и входа в нём нет
     }
 
     static int playId;   // номер последнего запуска: старые «пинки» не трогают новую песню
@@ -83,6 +108,31 @@ public partial class PlayerWindow : Window
     public static bool IsRunning => instance != null && !instance.ready.IsFaulted;
 
     // Нажать кнопку в плеере YouTube Music (повтор / перемешать) — Windows этого не умеет за браузер
+    // Режим повтора на странице YouTube Music: у панели плеера есть атрибут repeat-mode = NONE / ALL / ONE.
+    // Браузер не передаёт его в Windows, поэтому читаем сами. Страницей можно управлять только из UI-потока
+    public static async Task<Windows.Media.MediaPlaybackAutoRepeatMode> RepeatMode()
+    {
+        try
+        {
+            var p = instance;
+            if (p == null) return Windows.Media.MediaPlaybackAutoRepeatMode.None;
+            // Всё, что касается браузера (даже проверка «запущен ли»), — только внутри UI-потока:
+            // из другого потока Windows отвечает ошибкой, и повтор всегда читался как «выкл»
+            var mode = await p.Dispatcher.InvokeAsync(() => p.Web.CoreWebView2 == null
+                    ? Task.FromResult("null")
+                    : p.Web.CoreWebView2.ExecuteScriptAsync(
+                        "document.querySelector('ytmusic-player-bar')?.getAttribute('repeat-mode')"))
+                .Task.Unwrap().WaitAsync(TimeSpan.FromSeconds(1));
+            return mode switch
+            {
+                "\"ALL\"" => Windows.Media.MediaPlaybackAutoRepeatMode.List,
+                "\"ONE\"" => Windows.Media.MediaPlaybackAutoRepeatMode.Track,
+                _ => Windows.Media.MediaPlaybackAutoRepeatMode.None
+            };
+        }
+        catch { return Windows.Media.MediaPlaybackAutoRepeatMode.None; }   // страница не ответила — считаем «выкл»
+    }
+
     public static void Click(string selector) =>
         _ = instance?.Web.CoreWebView2?.ExecuteScriptAsync(
             $"document.querySelector('ytmusic-player-bar {selector}')?.click()");
@@ -97,6 +147,7 @@ public partial class PlayerWindow : Window
         // показываем её на время старта; окно всё равно за экраном, а KickPlay потом снова спрячет
         if (watch) p.HidePage(false);
         int id = ++playId;   // любой новый запуск отменяет старые пинки
+        Media.ShuffledByUs = false;   // новая очередь — уже не перемешана
 
         // Быстрый путь: YouTube Music уже открыт — переключаем песню внутри страницы, без перезагрузки сайта.
         // Не получилось (страница ещё грузится или YouTube что-то поменял) — открываем ссылку как раньше

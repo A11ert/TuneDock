@@ -18,6 +18,7 @@ public partial class LibraryWindow : Window
 
     readonly ObservableCollection<Playlist> playlists = new(Load());
     bool closed, signingIn, closingAnimated, shown;
+    bool warming;   // сейчас запускается встроенный плеер — потерю фокуса не считаем «кликом мимо»
     readonly Window anchor;   // мини-плеер или виджет в панели задач, рядом с которым стоим
 
     public LibraryWindow(Window mini)
@@ -54,18 +55,36 @@ public partial class LibraryWindow : Window
         SourceInitialized += (_, _) => Glass.Apply(this);
         // Пока смотрите плейлисты, в фоне запускаем встроенный плеер — к клику по песне он уже готов.
         // С низким приоритетом: сначала окно плавно откроется, потом уже плеер
-        Loaded += (_, _) => Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,
-                                                   new Action(PlayerWindow.Warm));
+        Loaded += (_, _) => Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(() =>
+        {
+            // Создание окна плеера на миг забирает фокус у этого окна — а без фокуса оно закрывается.
+            // Поэтому на время запуска плеера не закрываемся и потом возвращаем себе фокус
+            warming = true;
+            PlayerWindow.Warm();
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(() =>
+            {
+                warming = false;
+                if (closed) return;
+                Activate();
+                _ = LoadPlaylists();   // плейлисты берём из YouTube Music во встроенном плеере — он уже запущен
+            }));
+        }));
         KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
 
         // Клик в любое другое место — окно закрывается (кроме момента входа в Google)
         Closed += (_, _) => closed = true;
         Deactivated += (_, _) =>
         {
-            if (!signingIn) Dispatcher.BeginInvoke(() => { if (!closed) Close(); });
+            if (!signingIn && !warming) Dispatcher.BeginInvoke(() => { if (!closed && !warming) Close(); });
         };
-        // Вернулись в окно (например, закрыли вкладку входа Google) — авто-закрытие снова работает
-        Activated += (_, _) => signingIn = false;
+        // Вернулись в окно (например, после входа в YouTube Music) — авто-закрытие снова работает, плейлисты обновляем
+        Activated += (_, _) =>
+        {
+            if (!signingIn) return;
+            signingIn = false;
+            Topmost = true;
+            _ = LoadPlaylists();
+        };
         ShowGoogleButton();
 
         // Громкость обновляем два раза в секунду (её могли поменять кнопками на клавиатуре)
@@ -80,20 +99,16 @@ public partial class LibraryWindow : Window
         Closed += (_, _) => Media.Changed -= mark;
         Tick();
 
-        // Уже входили раньше: сразу показываем плейлисты из памяти, а свежие подтягиваем в фоне
-        if (YouTube.IsSignedIn && YouTube.HasSecret)
-        {
-            var cached = Cache.Playlists();
-            if (cached != null)
-                for (int i = 0; i < cached.Count; i++)
-                {
-                    var p = cached[i];
-                    // «Понравившаяся музыка» в памяти могла остаться на старом языке — берём текущий
-                    if (!p.Manual && p.Url.EndsWith("list=LM")) p = p with { Name = Loc.T("LikedMusic") };
-                    playlists.Insert(i, p);
-                }
-            Loaded += async (_, _) => await LoadGoogle();
-        }
+        // Уже входили раньше: сразу показываем плейлисты из памяти, а свежие подтягиваем в фоне (после запуска плеера, см. выше)
+        var cached = Cache.Playlists();
+        if (cached != null)
+            for (int i = 0; i < cached.Count; i++)
+            {
+                var p = cached[i];
+                // «Понравившаяся музыка» в памяти могла остаться на старом языке — берём текущий
+                if (!p.Manual && p.Url.EndsWith("list=LM")) p = p with { Name = Loc.T("LikedMusic") };
+                playlists.Insert(i, p);
+            }
     }
 
     // Закрытие: сначала уезжаем вниз и гаснем, потом закрываемся по-настоящему
@@ -116,34 +131,32 @@ public partial class LibraryWindow : Window
         Anim.Appear(row, 6, 220, 80 + Math.Min(i, 12) * 35);
     }
 
-    void ShowGoogleButton()
-    {
-        // Нет ключа Google (например, у друга, которому дали программу) — кнопку входа не показываем вовсе
-        GoogleButton.Visibility = YouTube.HasSecret ? Visibility.Visible : Visibility.Collapsed;
-        GoogleButton.ToolTip = YouTube.IsSignedIn ? Loc.T("RefreshPlaylists") : Loc.T("SignInGoogle");
-    }
+    void ShowGoogleButton() =>
+        GoogleButton.ToolTip = YouTube.IsSignedIn ? Loc.T("RefreshPlaylists") : Loc.T("SignInYTM");
 
-    // Вошли — значок просто обновляет список. Выйти из Google можно только через меню в трее
+    // Вошли — значок просто обновляет список. Не вошли — открываем YouTube Music, чтобы войти.
+    // Выйти можно только через меню в трее
     async void OnGoogle(object s, RoutedEventArgs e)
     {
-        if (!YouTube.HasSecret)
+        if (YouTube.IsSignedIn) { await LoadPlaylists(); return; }
+        try
         {
-            StatusText.Text = Loc.T("PutSecret");
-            Directory.CreateDirectory(YouTube.Folder);
-            Open(YouTube.Folder);
-            return;
+            await PlayerWindow.Ready();
+            signingIn = true;    // пока входят, окно не закрывается; вернутся в него — обновим плейлисты
+            Topmost = false;     // окно YouTube Music не должно прятаться под нами
+            StatusText.Text = Loc.T("SignInHint");
+            PlayerWindow.Open();
         }
-        var firstLogin = !YouTube.IsSignedIn;   // настоящий вход — откроется браузер
-        signingIn = firstLogin;                  // при простом обновлении окно закрывается как обычно
-        try { await LoadGoogle(); }
-        finally { signingIn = false; }
-        if (firstLogin && !closed) Activate();   // после входа возвращаем окно из браузера
+        catch (Exception ex) { StatusText.Text = Loc.T("Failed") + ex.Message; }   // нет WebView2
     }
 
-    async Task LoadGoogle()
+    bool loading;
+
+    async Task LoadPlaylists()
     {
+        if (loading) return;   // уже грузим — второй раз параллельно не надо
+        loading = true;
         if (!playlists.Any(p => !p.Manual)) StatusText.Text = Loc.T("Loading");   // в памяти пусто — покажем, что грузим
-        Topmost = false;   // чтобы окно входа Google в браузере не пряталось под нами
         try
         {
             var mine = await YouTube.LoadMyPlaylists();
@@ -157,16 +170,18 @@ public partial class LibraryWindow : Window
             StatusText.Text = "";
             _ = Prefetch(playlists.ToList());
         }
-        catch (Google.Apis.Auth.OAuth2.Responses.TokenResponseException ex) when (ex.Error?.Error == "invalid_grant")
+        catch (NotSignedInException)
         {
-            YouTube.SignOut();   // вход устарел — забываем токен, кнопка снова «Войти»
-            StatusText.Text = Loc.T("SignInAgain");
+            // не вошли (или вышли) — плейлисты прошлого входа не показываем
+            foreach (var p in playlists.Where(p => !p.Manual).ToList()) playlists.Remove(p);
+            Cache.Clear();
+            StatusText.Text = Loc.T("SignInYTMHint");
         }
         catch (Exception ex)
         {
             StatusText.Text = Loc.T("Failed") + ex.Message;
         }
-        Topmost = true;
+        finally { loading = false; }
         ShowGoogleButton();
     }
 
@@ -271,12 +286,7 @@ public partial class LibraryWindow : Window
         if (cached != null) ShowTracks(cached);
         ShowScreen(tracks: true);
 
-        if (!YouTube.IsSignedIn || openedId == "")
-        {
-            if (cached == null)
-                TracksStatus.Text = Loc.T("SignInToSeeSongs");
-            return;
-        }
+        if (openedId == "") return;
         if (cached == null) TracksStatus.Text = Loc.T("LoadingSongs");
 
         // В фоне сверяемся с YouTube: если в плейлисте что-то поменялось — тихо обновляем список
@@ -287,11 +297,10 @@ public partial class LibraryWindow : Window
             if (opened != p) return;   // пока грузили, вернулись назад или открыли другой
             if (cached == null || !Cache.Same(cached, fresh)) ShowTracks(fresh);
         }
-        catch (Google.Apis.Auth.OAuth2.Responses.TokenResponseException ex) when (ex.Error?.Error == "invalid_grant")
+        catch (NotSignedInException)
         {
-            YouTube.SignOut();   // вход устарел — забываем токен, кнопка снова «Войти»
             ShowGoogleButton();
-            if (opened == p && cached == null) TracksStatus.Text = Loc.T("SignInAgain");
+            if (opened == p && cached == null) TracksStatus.Text = Loc.T("SignInToSeeSongs");
         }
         catch (Exception ex)
         {
@@ -391,8 +400,6 @@ public partial class LibraryWindow : Window
         }
     }
     void OnSettings(object s, RoutedEventArgs e) => SettingsWindow.Open();
-
-    static void Open(string url) => Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
 
     static List<Playlist> Load()
     {

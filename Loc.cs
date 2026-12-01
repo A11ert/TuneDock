@@ -38,13 +38,15 @@ static class Loc
 
         // Окно плейлистов
         ["RefreshPlaylists"] = ("Refresh playlists", "Обновить плейлисты"),
-        ["SignInGoogle"] = ("Sign in with Google", "Войти через Google"),
-        ["PutSecret"] = ("Put client_secret.json here (see README)", "Положите сюда client_secret.json (см. README)"),
+        ["SignInYTM"] = ("Sign in to YouTube Music", "Войти в YouTube Music"),
+        ["SignInYTMHint"] = ("Sign in to YouTube Music (person icon) to see your playlists",
+                             "Чтобы увидеть плейлисты, войдите в YouTube Music (значок человека)"),
+        ["SignInHint"] = ("Sign in in the YouTube Music window, then close it",
+                          "Войдите в окне YouTube Music и закройте его"),
         ["Loading"] = ("Loading…", "Загружаю…"),
         ["Failed"] = ("Failed: ", "Не получилось: "),
-        ["SignInAgain"] = ("Sign-in expired — sign in again", "Вход устарел — войдите снова"),
-        ["SignInToSeeSongs"] = ("Sign in with Google (person icon) to see the songs. “Play all” works anyway.",
-                                "Чтобы увидеть песни, войдите через Google (значок человека). «Играть всё» работает и так."),
+        ["SignInToSeeSongs"] = ("Sign in to YouTube Music (person icon) to see the songs. “Play all” works anyway.",
+                                "Чтобы увидеть песни, войдите в YouTube Music (значок человека). «Играть всё» работает и так."),
         ["LoadingSongs"] = ("Loading songs…", "Загружаю песни…"),
         ["LoadFailed"] = ("Couldn't load: ", "Не получилось загрузить: "),
         ["EmptyPlaylist"] = ("Playlist is empty", "Плейлист пуст"),
@@ -53,7 +55,7 @@ static class Loc
 
         // Меню в трее
         ["TrayToggle"] = ("Show / hide mini player", "Показать / скрыть мини-плеер"),
-        ["TraySignOut"] = ("Sign out of Google", "Выйти из Google"),
+        ["TraySignOut"] = ("Sign out of YouTube Music", "Выйти из YouTube Music"),
         ["TrayExit"] = ("Exit", "Выход"),
 
         // Настройки

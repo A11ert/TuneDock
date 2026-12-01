@@ -172,7 +172,11 @@ static class Media
                 CanShuffle = info.Controls.IsShuffleEnabled;
                 CanRepeat = info.Controls.IsRepeatEnabled;
                 Shuffle = info.IsShuffleActive ?? false;
-                Repeat = info.AutoRepeatMode ?? MediaPlaybackAutoRepeatMode.None;
+                // Браузер (и наш встроенный YouTube Music) не сообщает Windows режим повтора —
+                // у встроенного берём его прямо со страницы, иначе кнопка всегда была бы серой
+                Repeat = IsEmbedded && !info.Controls.IsRepeatEnabled
+                    ? await PlayerWindow.RepeatMode()
+                    : info.AutoRepeatMode ?? MediaPlaybackAutoRepeatMode.None;
 
                 var time = s.GetTimelineProperties();
                 Duration = time.EndTime - time.StartTime;
@@ -286,16 +290,31 @@ static class Media
     public static bool ShuffleAvailable => CanShuffle || IsEmbedded;
     public static bool RepeatAvailable => CanRepeat || IsEmbedded;
 
+    // В YouTube Music «перемешать» — разовое действие, состояния у него нет. Запоминаем сами:
+    // «очередь сейчас перемешана». Сбрасывается, когда включили другой плейлист или песню (PlayerWindow.Play)
+    public static bool ShuffledByUs { get; set; }
+
     public static void ToggleShuffle()
     {
         if (CanShuffle) Safe(() => _ = session?.TryChangeShuffleActiveAsync(!Shuffle));
-        else PlayerWindow.Click(".shuffle");
+        else
+        {
+            PlayerWindow.Click(".shuffle");
+            ShuffledByUs = true;   // повторное нажатие перетасует ещё раз — кнопка остаётся гореть
+            Changed?.Invoke();
+        }
     }
 
     // Выкл → весь плейлист → одна песня → выкл
     public static void CycleRepeat()
     {
-        if (!CanRepeat) { PlayerWindow.Click(".repeat"); return; }
+        if (!CanRepeat)
+        {
+            // нажимаем кнопку на странице YouTube Music и через мгновение читаем, что там стало
+            PlayerWindow.Click(".repeat");
+            _ = Task.Delay(300).ContinueWith(_ => Refresh(false));
+            return;
+        }
         var next = Repeat switch
         {
             MediaPlaybackAutoRepeatMode.None => MediaPlaybackAutoRepeatMode.List,

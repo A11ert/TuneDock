@@ -28,7 +28,7 @@ static class Tray
             toggle.Text = Loc.T("TrayToggle");
             settings.Text = Loc.T("Settings");
             signOut.Text = Loc.T("TraySignOut");
-            signOut.Visible = YouTube.IsSignedIn;
+            signOut.Visible = YouTube.IsSignedIn || Cache.Playlists() != null;   // после запуска вход ещё не проверяли — смотрим память
             quit.Text = Loc.T("TrayExit");
         };
 

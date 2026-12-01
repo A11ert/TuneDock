@@ -1,9 +1,10 @@
 using System.ComponentModel;
 using System.IO;
-using Google.Apis.Auth.OAuth2;
-using Google.Apis.Services;
-using Google.Apis.Util.Store;
-using Google.Apis.YouTube.v3;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace TuneDock;
 
@@ -25,14 +26,19 @@ public class Track : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 }
 
-// Вход через Google, плейлисты из аккаунта YouTube Music и песни в них
+// Не вошли в YouTube Music внутри программы
+public class NotSignedInException : Exception { }
+
+// Плейлисты и песни берём из YouTube Music, в который вошли во встроенном плеере.
+// Спрашиваем сайт так же, как его собственная страница (тот же вход, те же данные),
+// поэтому ключ Google не нужен, а «Понравившаяся музыка» совпадает с сайтом один в один
 static class YouTube
 {
     // Папка с данными программы: %AppData%\TuneDock
     public static readonly string Folder = PrepareFolder();
 
     // Программа раньше называлась MusicFlyout. При первом запуске под новым именем переносим старую папку
-    // (вход в Google, вход в YouTube Music, кэш, настройки), чтобы ничего не пришлось настраивать заново.
+    // (вход в YouTube Music, кэш, настройки), чтобы ничего не пришлось настраивать заново.
     // Не получилось перенести (файл занят) — просто продолжаем работать со старой папкой
     static string PrepareFolder()
     {
@@ -50,139 +56,205 @@ static class YouTube
         return folder;
     }
 
-    // Ключ приложения из Google Cloud (кладёт сам пользователь, см. README)
-    public static string SecretFile => Path.Combine(Folder, "client_secret.json");
-    static string TokenFolder => Path.Combine(Folder, "google-token");
+    // Вошли ли (по последней проверке). Проверяется при каждой загрузке плейлистов и песен
+    public static bool IsSignedIn { get; private set; }
 
-    public static bool HasSecret => File.Exists(SecretFile);
-    public static bool IsSignedIn => Directory.Exists(TokenFolder) && Directory.EnumerateFiles(TokenFolder).Any();
+    const string Site = "https://music.youtube.com";
+    const string Agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0";
+    // Cookie кладём в запрос сами (из встроенного плеера), поэтому свои cookie HttpClient не держит
+    static readonly HttpClient http = new(new HttpClientHandler { UseCookies = false }) { Timeout = TimeSpan.FromSeconds(20) };
 
-    static Task<YouTubeService>? service;
+    record Session(string Cookie, string Sapisid);
 
-    // Все, кто попросил сервис одновременно, ждут один и тот же вход (а не открывают по своему окну входа).
-    // Не вышло (ошибка или время вышло) — в следующий раз пробуем заново
-    static Task<YouTubeService> Service()
+    // Берём вход из встроенного плеера. Нет cookie SAPISID — не вошли
+    static async Task<Session> Login()
     {
-        if (service == null || service.IsFaulted || service.IsCanceled) service = Create();
-        return service;
+        var cookies = await PlayerWindow.Cookies();
+        var sapisid = cookies.GetValueOrDefault("SAPISID") ?? cookies.GetValueOrDefault("__Secure-3PAPISID");
+        IsSignedIn = sapisid != null;
+        if (sapisid == null) throw new NotSignedInException();
+        return new(string.Join("; ", cookies.Select(c => c.Key + "=" + c.Value)), sapisid);
     }
 
-    // Первый раз откроет браузер для входа, дальше берёт сохранённый токен
-    static async Task<YouTubeService> Create()
+    // Один запрос к YouTube Music: открыть страницу (browseId) или догрузить её продолжение (continuation)
+    static async Task<JsonElement> Browse(Session s, string? browseId = null, string? continuation = null)
     {
-        var secrets = GoogleClientSecrets.FromFile(SecretFile).Secrets;   // файл сразу закрывается, а не висит открытым всё время входа
-        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(3));   // закрыли вкладку входа — не ждём вечно
-        var credential = await GoogleWebAuthorizationBroker.AuthorizeAsync(
-            secrets,
-            new[] { YouTubeService.Scope.YoutubeReadonly },
-            "user", timeout.Token, new FileDataStore(TokenFolder, true));
-        return new YouTubeService(new BaseClientService.Initializer
+        var body = new JsonObject
         {
-            HttpClientInitializer = credential,
-            ApplicationName = "TuneDock"
-        });
+            ["context"] = new JsonObject
+            {
+                ["client"] = new JsonObject
+                {
+                    ["clientName"] = "WEB_REMIX",
+                    ["clientVersion"] = "1." + DateTime.UtcNow.AddDays(-1).ToString("yyyyMMdd") + ".01.00",
+                    ["hl"] = Loc.English ? "en" : "ru"
+                }
+            }
+        };
+        if (browseId != null) body["browseId"] = browseId;
+        if (continuation != null) body["continuation"] = continuation;
+
+        // Подпись входа: так же считает сама страница YouTube
+        var time = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var hash = Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes($"{time} {s.Sapisid} {Site}"))).ToLowerInvariant();
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, Site + "/youtubei/v1/browse?prettyPrint=false")
+        {
+            Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json")
+        };
+        request.Headers.TryAddWithoutValidation("Cookie", s.Cookie);
+        request.Headers.TryAddWithoutValidation("Authorization", $"SAPISIDHASH {time}_{hash}");
+        request.Headers.TryAddWithoutValidation("Origin", Site);
+        request.Headers.TryAddWithoutValidation("X-Origin", Site);
+        request.Headers.TryAddWithoutValidation("X-Goog-AuthUser", "0");
+        request.Headers.TryAddWithoutValidation("User-Agent", Agent);
+
+        using var response = await http.SendAsync(request);
+        if ((int)response.StatusCode is 401 or 403) { IsSignedIn = false; throw new NotSignedInException(); }   // вход устарел
+        response.EnsureSuccessStatusCode();
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        return doc.RootElement.Clone();
     }
 
+    static string PlaylistUrl(string id) => Site + "/playlist?list=" + id;
+
+    // Плейлисты из библиотеки YouTube Music. Первым всегда «Понравившаяся музыка» (LM)
     public static async Task<List<Playlist>> LoadMyPlaylists()
     {
-        var yt = await Service();
+        var s = await Login();
+        var result = new List<Playlist> { new(Loc.T("LikedMusic"), PlaylistUrl("LM"), false) };
+        var seen = new HashSet<string> { "LM", "SE" };   // SE — «Эпизоды на потом» (подкасты), не музыка
 
-        // LM — «Понравившаяся музыка», есть у каждого аккаунта YouTube Music
-        var result = new List<Playlist> { new(Loc.T("LikedMusic"), "https://music.youtube.com/playlist?list=LM", false) };
-
-        string? page = null;
-        do
+        var page = await Browse(s, browseId: "FEmusic_liked_playlists");
+        for (int n = 0; n < 20; n++)   // большая библиотека приходит частями
         {
-            var request = yt.Playlists.List("snippet");
-            request.Mine = true;
-            request.MaxResults = 50;
-            request.PageToken = page;
-            var response = await request.ExecuteAsync();
-            foreach (var p in response.Items)
-                result.Add(new Playlist(p.Snippet.Title, "https://music.youtube.com/playlist?list=" + p.Id, false));
-            page = response.NextPageToken;
-        } while (page != null);
-
+            string? next = null;
+            Walk(page, e =>
+            {
+                // Плейлист — плитка (musicTwoRowItemRenderer) или строка (musicResponsiveListItemRenderer), если библиотека в виде списка
+                if (e.TryGetProperty("musicTwoRowItemRenderer", out var tile))
+                {
+                    Add(Text(tile, "title"), BrowseId(tile));
+                    return false;
+                }
+                if (e.TryGetProperty("musicResponsiveListItemRenderer", out var row))
+                {
+                    Add(Text(Column(row, 0), "text"), BrowseId(row));
+                    return false;
+                }
+                next ??= Token(e);
+                return true;
+            });
+            if (next == null) break;
+            page = await Browse(s, continuation: next);
+        }
         return result;
+
+        void Add(string name, string? browseId)
+        {
+            if (browseId == null || !browseId.StartsWith("VL") || name == "") return;   // «Новый плейлист» и не плейлисты пропускаем
+            var id = browseId[2..];
+            if (seen.Add(id)) result.Add(new Playlist(name, PlaylistUrl(id), false));
+        }
     }
 
-    // Песни плейлиста. «Понравившаяся музыка» (LM) Google программам не отдаёт — берём «понравившиеся видео» (LL)
-    // и оставляем из них только музыку, как делает сам YouTube Music
+    // Песни плейлиста — ровно те, что видно на сайте (и в «Понравившейся музыке» тоже)
     public static async Task<List<Track>> LoadTracks(string playlistId)
     {
-        var yt = await Service();   // берём один раз: если выйдут из аккаунта посреди загрузки, вход не откроется
-        var liked = playlistId == "LM";
-        var all = await LoadItems(yt, playlistId, liked ? 500 : 200);
-
-        // Подробности о видео: категория (10 = «Музыка») и описание (там список исполнителей)
-        // Спрашиваем пачками по 50 и все пачки сразу — так в разы быстрее
-        var answers = await Task.WhenAll(all.Chunk(50).Select(chunk =>
-        {
-            var request = yt.Videos.List("snippet");
-            request.Id = string.Join(",", chunk.Select(t => t.VideoId));
-            return request.ExecuteAsync();
-        }));
-        // Одна песня может быть в плейлисте дважды — берём её один раз, иначе ToDictionary падает
-        var info = answers.SelectMany(a => a.Items).DistinctBy(v => v.Id).ToDictionary(v => v.Id, v => v.Snippet);
-
+        var s = await Login();
         var result = new List<Track>();
-        foreach (var t in all)
+        var page = await Browse(s, browseId: "VL" + playlistId);
+
+        // Песни лежат в musicPlaylistShelfRenderer. Ниже на странице бывают «Похожие» — их не берём
+        JsonElement? shelf = null;
+        Walk(page, e =>
         {
-            if (!info.TryGetValue(t.VideoId, out var v)) continue;   // видео недоступно
-            if (liked && v.CategoryId != "10") continue;              // не музыка — не показываем
-            result.Add(new Track { Title = t.Title, VideoId = t.VideoId, Thumb = t.Thumb,
-                                   Artist = ArtistsFrom(v.Description, t.Title) ?? t.Artist });
+            if (shelf == null && e.TryGetProperty("musicPlaylistShelfRenderer", out var sh)) shelf = sh;
+            return shelf == null;
+        });
+        if (shelf == null || !shelf.Value.TryGetProperty("contents", out var first)) return result;   // пустой плейлист
+
+        var next = ReadTracks(first, result);
+        for (int n = 0; next != null && n < 50; n++)   // по 100 песен за раз, до 5000
+        {
+            page = await Browse(s, continuation: next);
+            next = null;
+            if (page.TryGetProperty("onResponseReceivedActions", out var actions))
+                foreach (var a in actions.EnumerateArray())
+                    if (a.TryGetProperty("appendContinuationItemsAction", out var append) && append.TryGetProperty("continuationItems", out var items))
+                        next = ReadTracks(items, result) ?? next;
         }
         return result;
     }
 
-    // У треков YouTube Music в описании есть строка «Название · Исполнитель · Исполнитель»
-    static string? ArtistsFrom(string? description, string title)
+    // Добавляет песни из списка в result; возвращает ключ продолжения, если список не весь
+    static string? ReadTracks(JsonElement items, List<Track> result)
     {
-        foreach (var line in (description ?? "").Split('\n'))
+        string? next = null;
+        foreach (var item in items.EnumerateArray())
         {
-            var parts = line.Split(" · ");
-            if (parts.Length >= 2 && parts[0].Trim() == title.Trim())
-                return string.Join(", ", parts.Skip(1).Select(p => p.Trim()));
-        }
-        return null;
-    }
-
-    // Просто список видео в плейлисте (до max штук)
-    static async Task<List<Track>> LoadItems(YouTubeService yt, string playlistId, int max)
-    {
-        var result = new List<Track>();
-        string? page = null;
-        do
-        {
-            var request = yt.PlaylistItems.List("snippet");
-            request.PlaylistId = playlistId == "LM" ? "LL" : playlistId;
-            request.MaxResults = 50;
-            request.PageToken = page;
-            var response = await request.ExecuteAsync();
-            foreach (var item in response.Items)
+            if (item.TryGetProperty("musicResponsiveListItemRenderer", out var r))
             {
-                var s = item.Snippet;
-                if (s.Title is "Deleted video" or "Private video") continue;   // удалённые и скрытые пропускаем
+                // нет videoId — песня удалена или недоступна
+                if (!r.TryGetProperty("playlistItemData", out var data) || !data.TryGetProperty("videoId", out var vid)) continue;
                 result.Add(new Track
                 {
-                    Title = s.Title,
-                    // У автоканалов YouTube Music имя вида «Исполнитель - Topic»
-                    Artist = (s.VideoOwnerChannelTitle ?? "").Replace(" - Topic", ""),
-                    VideoId = s.ResourceId.VideoId,
-                    Thumb = s.Thumbnails?.Default__?.Url
+                    Title = Text(Column(r, 0), "text"),
+                    Artist = Text(Column(r, 1), "text"),
+                    VideoId = vid.GetString() ?? "",
+                    Thumb = Thumb(r)
                 });
             }
-            page = response.NextPageToken;
-        } while (page != null && result.Count < max);
-        return result;
+            else next ??= Token(item);
+        }
+        return next;
     }
 
+    // --- разбор ответа YouTube Music ---
+
+    // Обойти весь ответ; visit возвращает false — внутрь этого объекта не заходим
+    static void Walk(JsonElement e, Func<JsonElement, bool> visit)
+    {
+        if (e.ValueKind == JsonValueKind.Array)
+            foreach (var x in e.EnumerateArray()) Walk(x, visit);
+        else if (e.ValueKind == JsonValueKind.Object && visit(e))
+            foreach (var p in e.EnumerateObject()) Walk(p.Value, visit);
+    }
+
+    // Текст вида { runs: [ {text}, {text} ] } — склеиваем куски («Исполнитель & Исполнитель»)
+    static string Text(JsonElement? owner, string name)
+    {
+        if (owner is not { ValueKind: JsonValueKind.Object } o || !o.TryGetProperty(name, out var t)) return "";
+        if (!t.TryGetProperty("runs", out var runs)) return "";
+        return string.Concat(runs.EnumerateArray().Select(r => r.TryGetProperty("text", out var x) ? x.GetString() : "")).Trim();
+    }
+
+    // Колонка строки: 0 — название, 1 — исполнители
+    static JsonElement? Column(JsonElement row, int i)
+    {
+        if (!row.TryGetProperty("flexColumns", out var cols) || cols.GetArrayLength() <= i) return null;
+        return cols[i].TryGetProperty("musicResponsiveListItemFlexColumnRenderer", out var c) ? c : null;
+    }
+
+    static string? BrowseId(JsonElement r) =>
+        r.TryGetProperty("navigationEndpoint", out var nav) && nav.TryGetProperty("browseEndpoint", out var b)
+        && b.TryGetProperty("browseId", out var id) ? id.GetString() : null;
+
+    static string? Thumb(JsonElement r) =>
+        r.TryGetProperty("thumbnail", out var t) && t.TryGetProperty("musicThumbnailRenderer", out var m)
+        && m.TryGetProperty("thumbnail", out var tt) && tt.TryGetProperty("thumbnails", out var list) && list.GetArrayLength() > 0
+        && list[0].TryGetProperty("url", out var url) ? url.GetString() : null;
+
+    // «Загрузить ещё»: continuationItemRenderer → continuationEndpoint → continuationCommand → token
+    static string? Token(JsonElement e) =>
+        e.TryGetProperty("continuationItemRenderer", out var c) && c.TryGetProperty("continuationEndpoint", out var end)
+        && end.TryGetProperty("continuationCommand", out var cmd) && cmd.TryGetProperty("token", out var tok) ? tok.GetString() : null;
+
+    // Выйти: стираем вход во встроенном плеере и память программы (следующий аккаунт не увидит чужие плейлисты)
     public static void SignOut()
     {
-        service = null;
-        Cache.Clear();   // чтобы следующий аккаунт не увидел чужие плейлисты и «Понравившиеся»
-        try { if (Directory.Exists(TokenFolder)) Directory.Delete(TokenFolder, true); }
-        catch { }   // файл занят — не падаем
+        IsSignedIn = false;
+        Cache.Clear();
+        PlayerWindow.SignOut();
     }
 }

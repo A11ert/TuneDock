@@ -138,11 +138,11 @@ public partial class MiniWindow : Window
         ShowBackground();
 
         // Повтор / перемешать: включено — цветом акцента, выключено — полупрозрачные (как во FluentFlyout)
-        ShuffleButton.SetResourceReference(ForegroundProperty, Media.Shuffle ? "Accent" : "Fg");
+        ShuffleButton.SetResourceReference(ForegroundProperty, Media.Shuffle || Media.ShuffledByUs ? "Accent" : "Fg");
         RepeatButton.SetResourceReference(ForegroundProperty,
             Media.Repeat == Windows.Media.MediaPlaybackAutoRepeatMode.None ? "Fg" : "Accent");
         RepeatButton.Content = Media.Repeat == Windows.Media.MediaPlaybackAutoRepeatMode.Track ? "" : "";
-        SetToggle(ShuffleButton, Media.ShuffleAvailable, Media.Shuffle, "Shuffle");
+        SetToggle(ShuffleButton, Media.ShuffleAvailable, Media.Shuffle || Media.ShuffledByUs, "Shuffle");
         SetToggle(RepeatButton, Media.RepeatAvailable, Media.Repeat != Windows.Media.MediaPlaybackAutoRepeatMode.None, "Repeat");
 
         PlayButton.Content = Media.IsPlaying ? "" : "";   // пауза / play
@@ -165,7 +165,12 @@ public partial class MiniWindow : Window
     static void SetToggle(System.Windows.Controls.Button b, bool available, bool on, string name)
     {
         b.IsEnabled = available;
-        b.Opacity = !available ? 0.25 : on ? 1 : 0.5;
+        // Включено — кнопка-кружок цвета акцента (как «играть»), чтобы сразу было видно; выключено — обычный значок
+        var lit = available && on;
+        b.Style = (Style)Application.Current.FindResource(lit ? "AccentButton" : "IconButton");
+        if (lit) b.ClearValue(ForegroundProperty);           // цвет значка на кружке задаёт сам стиль (OnAccent)
+        else b.SetResourceReference(ForegroundProperty, "Fg");
+        b.Opacity = !available ? 0.25 : lit ? 1 : 0.6;
         // ничего не играет — просто название кнопки, винить браузер не за что
         b.ToolTip = available || !Media.HasPlayer ? Loc.T(name) : Loc.T("NotSupported");
         System.Windows.Controls.ToolTipService.SetShowOnDisabled(b, true);
@@ -385,7 +390,12 @@ public partial class MiniWindow : Window
 
     // Плеер не умеет перематывать (или нет длины) — клик ничего не делает, ползунок сам вернётся
     void OnSeek(object s, MouseButtonEventArgs e) { if (Media.CanSeek) Media.Seek(SeekSlider.Value * Media.Duration); }
-    void OnShuffle(object s, RoutedEventArgs e) => Media.ToggleShuffle();
+    void OnShuffle(object s, RoutedEventArgs e)
+    {
+        // Кнопка загорается и горит, пока очередь перемешана (Media.ShuffledByUs) — ShowTrack сам её покрасит
+        Media.ToggleShuffle();
+        ShowTrack();
+    }
     void OnRepeat(object s, RoutedEventArgs e) => Media.CycleRepeat();
     void OnPrev(object s, RoutedEventArgs e) => Media.Previous();
     void OnPlay(object s, RoutedEventArgs e) => Media.PlayPause();
