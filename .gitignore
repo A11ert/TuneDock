@@ -3,8 +3,9 @@ bin/
 obj/
 .vs/
 *.user
+publish/
 
-# Ключ Google и вход — никогда не в репозиторий (они лежат в %AppData%\TuneDock, но на всякий случай)
+# Остатки убранного входа через Google OAuth: программа сама стирает их из %AppData%\TuneDock, в репозиторий — никогда
 client_secret*.json
 google-token/
 

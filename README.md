@@ -1,25 +1,145 @@
-﻿# TuneDock
+﻿<p align="center">
+  <img src="TuneDock.ico" width="96" alt="TuneDock icon">
+</p>
 
-Мини-плеер поверх всех окон для Windows 11. Показывает, что сейчас играет, и даёт переключать треки. Клик по пустому месту открывает большое окно с плейлистами YouTube Music.
+<h1 align="center">TuneDock</h1>
 
-## Запуск
+<p align="center">
+  An always-on-top mini player for Windows 11 that shows what's playing in any app, docks to the screen edge or taskbar,
+  and plays YouTube Music without a browser tab.
+</p>
+
+<p align="center"><a href="#на-русском">Русский</a></p>
+
+<table align="center">
+  <tr>
+    <td valign="top">
+      <img src="docs/mini.png" width="310" alt="Mini player"><br><br>
+      <img src="docs/taskbar.png" width="298" alt="Taskbar widget"><br><br>
+      <img src="docs/toast.png" width="320" alt="Track change notification">
+    </td>
+    <td valign="top"><img src="docs/library.png" width="310" alt="Playlists and songs"></td>
+  </tr>
+</table>
+
+## Features
+
+- **Works with any player** — Spotify, YouTube Music, browsers, and anything else that shows up in the Windows media controls.
+  Shows the cover, title and artist (long titles scroll), previous / play / next, a seek bar, and repeat / shuffle where the player supports them.
+- **Edge docking** — drag the player to the left or right edge of the main screen and it slides out of view, leaving a thin strip.
+  Hover over the strip to bring it back.
+- **Taskbar widget** — drag the player onto the taskbar and it turns into a compact widget inside it. It keeps clear of the taskbar icons
+  and can sit on the left, in the center, by the clock, or where you drop it. Drag it up to get the regular player back.
+  Needs a taskbar at the bottom of the main screen that is not set to auto-hide.
+- **YouTube Music built in** — sign in once inside the app; your playlists and Liked Music appear in the library window
+  and play in the background. Search results open in the built-in YouTube Music window.
+- **Two volume sliders** in the library window: the Windows volume, and the volume of the app that plays the music
+  (the same slider as in the Windows volume mixer) — turn the music down without touching your game or call.
+  If the music plays in a browser, this slider changes the whole browser, all tabs included.
+- **Track change notification** at the top or bottom of the screen (left, center or right), for 2, 3 or 5 seconds; can be turned off.
+- **Hides during games and fullscreen video** and reappears when you exit them.
+- **Looks like Windows 11** — Mica, Acrylic, Mica Alt or solid background, light and dark themes, accent color, corner style,
+  three sizes, a background from the album cover, four button styles, animation speed.
+- English and Russian interface, tray icon, starts with Windows (on by default, can be turned off).
+
+## Requirements
+
+- Windows 11, 64-bit. Windows 10 version 2004 or later also works, with a solid background instead of Mica / Acrylic
+  (those need Windows 11 22H2 or later); on Windows 10 the taskbar widget does not avoid taskbar icons.
+- YouTube Music playback uses the [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
+  It is preinstalled on Windows 11; on Windows 10, install it if it is missing.
+
+## Install
+
+1. Download `TuneDock.zip` from the [latest release](https://github.com/A11ert/TuneDock/releases/latest) and unzip it anywhere.
+2. Run `TuneDock.exe`. The .NET runtime is bundled in the exe.
+3. The exe is not code-signed, so Windows may show *"Windows protected your PC"*. Download TuneDock only from this repository's
+   Releases page and check that the SHA-256 in the release notes matches `Get-FileHash TuneDock.zip`. Then click **More info → Run anyway**.
+
+## Usage
+
+- **Click the mini player** (or left-click the ♪ tray icon) to open the library: volume, search and playlists.
+- **Right-click the tray icon** for *Show / hide mini player*, *Settings* and *Exit*. The gear in the library also opens Settings.
+- **YouTube Music:** in the library, click the **person icon**, sign in, and close the sign-in window. Your playlists appear in the library.
+
+<p align="center"><img src="docs/settings.png" width="560" alt="Settings window"></p>
+
+## Privacy
+
+- TuneDock has no server of its own and no telemetry.
+- Its data stays on your computer, in `%AppData%\TuneDock`: settings, window position, an error log, cached playlist and song lists,
+  and the built-in player's browser profile (`webview`) with your YouTube Music sign-in cookies. Do not share or copy that folder.
+  The only other thing it writes is its *Start with Windows* entry in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
+- To show your playlists, TuneDock sends requests to `music.youtube.com` with the sign-in of the built-in player
+  and loads song covers from Google's image servers. The built-in player is the YouTube Music website running in WebView2:
+  like any browser tab, it connects to Google's servers, and Google sees what you play, the same as on the website.
+- **Sign out:** right-click the tray icon → *Sign out of YouTube Music* (the item appears only while you are signed in).
+  This removes the sign-in cookies and cached playlists from TuneDock; to also end the session on Google's side,
+  remove it in your Google Account → Security → Your devices.
+- **Uninstall:** turn off *Start with Windows* (Settings → System), right-click the tray icon → *Exit*,
+  then delete `TuneDock.exe`, the `%AppData%\TuneDock` folder and `%TEMP%\.net\TuneDock`.
+
+## Build from source
+
+You need the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) on Windows.
 
 ```powershell
 dotnet run
 ```
 
-## Вход (плейлисты из аккаунта)
+Single-file release build (the Releases contain this `TuneDock.exe`, zipped as `TuneDock.zip`):
 
-В большом окне нажмите значок человека: откроется YouTube Music внутри программы. Войдите в свой аккаунт и закройте окно — появятся «Понравившаяся музыка» и все ваши плейлисты. Ключ Google и Google Cloud не нужны: программа читает плейлисты из того же YouTube Music, где играет музыка.
+```powershell
+dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o publish
+```
 
-Выйти: значок ноты у часов → «Выйти из YouTube Music».
-
-## Файлы
-
-| Файл | Что делает |
+| File | What it does |
 |---|---|
-| `MiniWindow.xaml(.cs)` | мини-окно: обложка, название, кнопки |
-| `LibraryWindow.xaml(.cs)` | большое окно: поиск, плейлисты |
-| `Media.cs` | что сейчас играет в Windows (любой плеер) |
-| `YouTube.cs` | плейлисты и песни из YouTube Music (вход из встроенного плеера) |
-| `Glass.cs` | стеклянный фон Windows 11 |
+| `MiniWindow.xaml(.cs)` | the mini player: cover, title, buttons, edge docking, taskbar mode |
+| `BarWindow.xaml(.cs)` | the taskbar widget |
+| `LibraryWindow.xaml(.cs)` | volume sliders, search, playlists and songs |
+| `PlayerWindow.xaml(.cs)` | the hidden built-in YouTube Music (WebView2) |
+| `Media.cs` | what is playing in Windows (any player) |
+| `YouTube.cs` | playlists and songs from YouTube Music |
+| `Volume.cs` | Windows volume and music-only volume |
+| `TrackToast.xaml(.cs)` | the track change notification |
+| `SettingsWindow.xaml(.cs)`, `Settings.cs`, `Theme.cs`, `Glass.cs` | settings, colors, Mica / Acrylic |
+| `Anim.cs` | animations |
+| `Fullscreen.cs` | detects games and fullscreen video |
+| `Tray.cs`, `Autostart.cs` | tray icon and its menu, *Start with Windows* |
+| `Cache.cs` | playlists and songs saved on disk |
+| `App.xaml(.cs)` | shared styles, single instance, error log |
+| `Loc.cs` | English and Russian texts |
+
+Code comments are in Russian.
+
+## Credits
+
+- Look and layout inspired by [FluentFlyout](https://github.com/unchihugo/FluentFlyout). TuneDock is a separate app and does not contain FluentFlyout code.
+- [NAudio](https://github.com/naudio/NAudio) for volume control, [Microsoft WebView2](https://developer.microsoft.com/microsoft-edge/webview2/) for the built-in player.
+
+## Disclaimer
+
+TuneDock is an independent project. It is not affiliated with, endorsed by or sponsored by Google, YouTube, Spotify, Microsoft
+or the FluentFlyout project. YouTube and YouTube Music are trademarks of Google LLC, Spotify is a trademark of Spotify AB,
+Windows and Microsoft Edge are trademarks of Microsoft Corporation; other names belong to their owners and are used only to describe compatibility.
+
+The built-in player is the regular YouTube Music website running inside the app with your own account. To list your playlists and songs,
+TuneDock uses the same internal, undocumented YouTube Music interface as the website, with that sign-in. This is unofficial:
+it can stop working at any time, and you use it at your own risk and subject to YouTube's Terms of Service.
+
+## License
+
+TuneDock is released under the [MIT License](LICENSE), © 2026 A11ert. The release build includes the Microsoft WebView2 SDK, NAudio
+and the .NET runtime; their licenses are in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
+
+## На русском
+
+TuneDock — мини-плеер для Windows 11 поверх всех окон. Показывает, что играет в любом плеере (Spotify, YouTube Music, браузер),
+прячется за край экрана или встраивается в панель задач и воспроизводит плейлисты YouTube Music без вкладки браузера.
+
+**Установка:** скачайте `TuneDock.zip` со страницы [последнего релиза](https://github.com/A11ert/TuneDock/releases/latest),
+распакуйте и запустите `TuneDock.exe`. Если появится окно «Система Windows защитила ваш компьютер», нажмите «Подробнее» →
+«Выполнить в любом случае».
+
+**Язык:** по умолчанию интерфейс английский. Щёлкните правой кнопкой по значку ноты в трее → Settings → System → Language → «Русский».

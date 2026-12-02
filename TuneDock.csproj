@@ -11,6 +11,14 @@
     <RootNamespace>TuneDock</RootNamespace>
     <!-- иконка программы: у файла .exe, в панели задач, в Alt+Tab и в окнах -->
     <ApplicationIcon>TuneDock.ico</ApplicationIcon>
+    <!-- видно в свойствах файла TuneDock.exe -->
+    <Version>1.0.0</Version>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion> <!-- версия просто «1.0.0», без номера коммита -->
+
+    <Product>TuneDock</Product>
+    <Authors>A11ert</Authors>
+    <Copyright>© 2026 A11ert</Copyright>
+    <Description>Mini music player for Windows 11</Description>
   </PropertyGroup>
 
   <ItemGroup>
