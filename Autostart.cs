@@ -24,7 +24,13 @@ static class Autostart
             {
                 if (key.GetValue(Name) as string != command) key.SetValue(Name, command);
             }
-            else if (key.GetValue(Name) != null) key.DeleteValue(Name, false);
+            else if (key.GetValue(Name) != null)
+            {
+                key.DeleteValue(Name, false);
+                // Выключили у нас — убираем и запрет из «Автозагрузки» Windows, иначе после повторного включения она так и не запустит
+                using var approved = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run", true);
+                approved?.DeleteValue(Name, false);
+            }
         }
         catch { }   // реестр недоступен (политика компьютера) — программа работает и без автозапуска
     }

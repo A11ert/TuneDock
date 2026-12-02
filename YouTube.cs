@@ -37,22 +37,17 @@ static class YouTube
     // Папка с данными программы: %AppData%\TuneDock
     public static readonly string Folder = PrepareFolder();
 
-    // Программа раньше называлась MusicFlyout. При первом запуске под новым именем переносим старую папку
-    // (вход в YouTube Music, кэш, настройки), чтобы ничего не пришлось настраивать заново.
-    // Не получилось перенести (файл занят) — просто продолжаем работать со старой папкой
+    // Вход через Google OAuth убран — его ключ и токен больше не нужны, а токен даёт доступ к аккаунту. Стираем их
     static string PrepareFolder()
     {
-        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-        var folder = Path.Combine(appData, "TuneDock");
-        var old = Path.Combine(appData, "MusicFlyout");
+        var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "TuneDock");
         try
         {
-            if (!Directory.Exists(folder) && Directory.Exists(old)) Directory.Move(old, folder);
+            File.Delete(Path.Combine(folder, "client_secret.json"));   // файла нет — Delete просто ничего не делает
+            var token = Path.Combine(folder, "google-token");
+            if (Directory.Exists(token)) Directory.Delete(token, true);
         }
-        catch
-        {
-            if (Directory.Exists(old)) return old;
-        }
+        catch { }   // не вышло (файл занят, папки ещё нет) — работаем дальше, попробуем при следующем запуске
         return folder;
     }
 
@@ -61,9 +56,13 @@ static class YouTube
 
     const string Site = "https://music.youtube.com";
     const string Agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0";
-    // Cookie кладём в запрос сами (из встроенного плеера), поэтому свои cookie HttpClient не держит
-    static readonly HttpClient http = new(new SocketsHttpHandler { UseCookies = false, ConnectCallback = Connect })
-        { Timeout = TimeSpan.FromSeconds(20) };
+    // Cookie кладём в запрос сами (из встроенного плеера), поэтому свои cookie HttpClient не держит.
+    // Ответ просим сжатым (gzip/br): JSON YouTube Music в разы меньше — большие плейлисты грузятся быстрее
+    static readonly HttpClient http = new(new SocketsHttpHandler
+    {
+        UseCookies = false, ConnectCallback = Connect,
+        AutomaticDecompression = System.Net.DecompressionMethods.All
+    }) { Timeout = TimeSpan.FromSeconds(20) };
 
     // Подключаемся сначала по IPv4, потом по IPv6. Бывает, что IPv6 «есть, но не работает» (роутер, провайдер):
     // браузер в таком случае быстро переключается сам, а .NET ждал бы до таймаута — и плейлисты «грузились» бы вечно
@@ -91,16 +90,29 @@ static class YouTube
         throw new HttpRequestException("No reachable address for " + context.DnsEndPoint.Host, last);
     }
 
-    record Session(string Cookie, string Sapisid);
+    // Сетевые ошибки .NET всегда по-английски и длинные — в окне показываем свою короткую фразу
+    public static string Why(Exception ex) => ex is HttpRequestException or TaskCanceledException ? Loc.T("NoConnection") : ex.Message;
+
+    // Номер входа: растёт при каждом выходе. Загрузка, начатая до выхода, по нему понимает, что вход уже чужой
+    static int generation;
+
+    record Session(string Cookie, string Sapisid, int Gen, string Index, string PageId);
+
+    // Cookie входа: есть у всех, кто вошёл в аккаунт. Имена в одном месте — их проверяют и плеер, и загрузка плейлистов
+    public static string? Sapisid(Dictionary<string, string> c) =>
+        c.GetValueOrDefault("SAPISID") ?? c.GetValueOrDefault("__Secure-3PAPISID");
 
     // Берём вход из встроенного плеера. Нет cookie SAPISID — не вошли
     static async Task<Session> Login()
     {
+        var gen = generation;
         var cookies = await PlayerWindow.Cookies();
-        var sapisid = cookies.GetValueOrDefault("SAPISID") ?? cookies.GetValueOrDefault("__Secure-3PAPISID");
+        var (index, pageId) = await PlayerWindow.Account();   // тот же аккаунт, что выбран во встроенном плеере
+        if (gen != generation) throw new NotSignedInException();   // пока читали cookie, вышли — старый вход не используем
+        var sapisid = Sapisid(cookies);
         IsSignedIn = sapisid != null;
         if (sapisid == null) throw new NotSignedInException();
-        return new(string.Join("; ", cookies.Select(c => c.Key + "=" + c.Value)), sapisid);
+        return new(string.Join("; ", cookies.Select(c => c.Key + "=" + c.Value)), sapisid, gen, index, pageId);
     }
 
     // Один запрос к YouTube Music: открыть страницу (browseId) или догрузить её продолжение (continuation)
@@ -133,13 +145,20 @@ static class YouTube
         request.Headers.TryAddWithoutValidation("Authorization", $"SAPISIDHASH {time}_{hash}");
         request.Headers.TryAddWithoutValidation("Origin", Site);
         request.Headers.TryAddWithoutValidation("X-Origin", Site);
-        request.Headers.TryAddWithoutValidation("X-Goog-AuthUser", "0");
+        request.Headers.TryAddWithoutValidation("X-Goog-AuthUser", s.Index);
+        if (s.PageId != "") request.Headers.TryAddWithoutValidation("X-Goog-PageId", s.PageId);   // бренд-аккаунт (канал)
         request.Headers.TryAddWithoutValidation("User-Agent", Agent);
 
-        using var response = await http.SendAsync(request);
+        // Ответ бывает в мегабайт: ждём и разбираем его вне UI-потока, чтобы анимации плеера не дёргались.
+        // Здесь нет ничего от WPF, а LoadMyPlaylists/LoadTracks после await Browse снова продолжают в UI-потоке
+        using var response = await http.SendAsync(request).ConfigureAwait(false);
+        // пока ждали ответ, вышли из аккаунта: это данные прошлого аккаунта, не сохраняем (IsSignedIn не трогаем, уже мог войти другой)
+        if (s.Gen != generation) throw new NotSignedInException();
         if ((int)response.StatusCode is 401 or 403) { IsSignedIn = false; throw new NotSignedInException(); }   // вход устарел
         response.EnsureSuccessStatusCode();
-        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+        // разбираем прямо из ответа, без огромной строки в памяти
+        var stream = await response.Content.ReadAsStreamAsync().ConfigureAwait(false);
+        using var doc = await JsonDocument.ParseAsync(stream).ConfigureAwait(false);
         return doc.RootElement.Clone();
     }
 
@@ -149,7 +168,7 @@ static class YouTube
     public static async Task<List<Playlist>> LoadMyPlaylists()
     {
         var s = await Login();
-        var result = new List<Playlist> { new(Loc.T("LikedMusic"), PlaylistUrl("LM"), false) };
+        var result = new List<Playlist> { new(Loc.T("LikedMusic"), PlaylistUrl("LM")) };
         var seen = new HashSet<string> { "LM", "SE" };   // SE — «Эпизоды на потом» (подкасты), не музыка
 
         var page = await Browse(s, browseId: "FEmusic_liked_playlists");
@@ -169,11 +188,14 @@ static class YouTube
                     Add(Text(Column(row, 0), "text"), BrowseId(row));
                     return false;
                 }
-                next ??= Token(e);
+                next ??= Token(e) ?? (e.TryGetProperty("nextContinuationData", out var nc) && nc.TryGetProperty("continuation", out var c) ? c.GetString() : null);   // у сетки библиотеки ключ продолжения в старом виде (nextContinuationData)
                 return true;
             });
             if (next == null) break;
-            page = await Browse(s, continuation: next);
+            try { page = await Browse(s, continuation: next); }
+            // сервер не принял продолжение — показываем то, что уже есть, а не ошибку.
+            // Связь оборвалась (кода ответа нет) — ошибка, как раньше: иначе неполный список заменил бы полный в кэше
+            catch (HttpRequestException ex) when (ex.StatusCode != null) { break; }
         }
         return result;
 
@@ -181,7 +203,7 @@ static class YouTube
         {
             if (browseId == null || !browseId.StartsWith("VL") || name == "") return;   // «Новый плейлист» и не плейлисты пропускаем
             var id = browseId[2..];
-            if (seen.Add(id)) result.Add(new Playlist(name, PlaylistUrl(id), false));
+            if (seen.Add(id)) result.Add(new Playlist(name, PlaylistUrl(id)));
         }
     }
 
@@ -222,6 +244,7 @@ static class YouTube
         {
             if (item.TryGetProperty("musicResponsiveListItemRenderer", out var r))
             {
+                if (r.TryGetProperty("musicItemRendererDisplayPolicy", out var pol) && pol.GetString() == "MUSIC_ITEM_RENDERER_DISPLAY_POLICY_GREY_OUT") continue;   // серая на сайте — недоступна, не показываем
                 // нет videoId — песня удалена или недоступна
                 if (!r.TryGetProperty("playlistItemData", out var data) || !data.TryGetProperty("videoId", out var vid)) continue;
                 result.Add(new Track
@@ -280,6 +303,7 @@ static class YouTube
     // Выйти: стираем вход во встроенном плеере и память программы (следующий аккаунт не увидит чужие плейлисты)
     public static void SignOut()
     {
+        generation++;   // загрузки, начатые до выхода, остановятся
         IsSignedIn = false;
         Cache.Clear();
         PlayerWindow.SignOut();

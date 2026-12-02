@@ -27,6 +27,12 @@ public partial class PlayerWindow : Window
             Path.Combine(YouTube.Folder, "webview"),
             new CoreWebView2EnvironmentOptions("--autoplay-policy=no-user-gesture-required"));
         await Web.EnsureCoreWebView2Async(env);
+        // Процесс браузера упал или его завершили в диспетчере задач — этот WebView2 уже не оживёт.
+        // Web здесь не трогаем (он уже закрыт), новый плеер создаст следующий Get()
+        Web.CoreWebView2.ProcessFailed += (_, e) =>
+        {
+            if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited) dead = true;
+        };
         // Ссылки «в новом окне» открываем в обычном браузере — там видно адрес сайта
         Web.CoreWebView2.NewWindowRequested += (_, e) =>
         {
@@ -39,15 +45,20 @@ public partial class PlayerWindow : Window
     }
 
     // Спрятать / показать страницу: спрятанную страницу браузер не рисует, а музыка играет дальше
-    void HidePage(bool hidden) =>
+    // Спрятанной странице ещё и разрешаем отдать лишнюю память (браузер выгружает кэши картинок и т.п.) — музыке это не мешает
+    void HidePage(bool hidden)
+    {
         Web.Visibility = hidden ? Visibility.Hidden : Visibility.Visible;
+        try
+        {
+            if (Web.CoreWebView2 != null)
+                Web.CoreWebView2.MemoryUsageTargetLevel = hidden ? CoreWebView2MemoryUsageTargetLevel.Low : CoreWebView2MemoryUsageTargetLevel.Normal;
+        }
+        catch { }   // старый WebView2 Runtime без этой настройки — просто не экономим
+    }
 
     // Вошёл ли пользователь в YouTube Music внутри программы (у вошедших есть cookie SAPISID)
-    public static async Task<bool> IsSignedIn()
-    {
-        var cookies = await Cookies();
-        return cookies.ContainsKey("SAPISID") || cookies.ContainsKey("__Secure-3PAPISID");
-    }
+    public static async Task<bool> IsSignedIn() => YouTube.Sapisid(await Cookies()) != null;
 
     // Cookie YouTube Music из встроенного плеера (имя → значение). Браузером управляем только из UI-потока
     public static async Task<Dictionary<string, string>> Cookies()
@@ -66,6 +77,7 @@ public partial class PlayerWindow : Window
     // Выйти из YouTube Music внутри программы: стираем cookie и перезагружаем страницу
     public static async void SignOut()
     {
+        account = ("0", "");   // вышли — номер входа и бренд-аккаунт прошлого аккаунта больше не годятся
         try
         {
             var p = Get();   // плеер ещё не запускался — запускаем, иначе cookie останутся в его профиле
@@ -89,18 +101,30 @@ public partial class PlayerWindow : Window
             await Web.CoreWebView2.ExecuteScriptAsync(
                 "(() => { const v = document.querySelector('video'); if (v && v.paused && v.currentTime < 1) v.play(); })()");
         }
-        // Музыка пошла и окно за экраном — снова не рисуем страницу. Не пошла — оставляем видимой (её всё равно не видно)
-        var playing = await Web.CoreWebView2.ExecuteScriptAsync(
-            "(() => { const v = document.querySelector('video'); return !!(v && !v.paused); })()");
-        if (id == playId && playing == "true" && Left < -10000) HidePage(true);
+        // Музыка пошла (или уже играла и её поставили на паузу) и окно за экраном — снова не рисуем страницу.
+        // Ещё не начиналась (медленно грузится) — проверяем снова через 5 с, пока не включат другое или не откроют окно
+        for (int i = 0; i < 24; i++)   // не дольше ~2 минут: музыка так и не пошла — дальше не опрашиваем страницу
+        {
+            var started = await Web.CoreWebView2.ExecuteScriptAsync(
+                "(() => { const v = document.querySelector('video'); return !!(v && (!v.paused || v.currentTime > 0)); })()");
+            if (id != playId || Left > -10000) return;   // пока ждали ответ, включили другое или открыли окно
+            if (started == "true") { HidePage(true); return; }
+            await Task.Delay(5000);
+        }
     }
 
-    bool dead;   // WebView2 не запустился — это окно выбрасываем
+    bool dead;   // WebView2 не запустился или его процесс браузера закрылся — это окно выбрасываем
 
     static PlayerWindow Get()
     {
-        // прошлый запуск WebView2 не удался (старый процесс ещё не закрылся, только что поставили WebView2) — пробуем заново
-        if (instance != null && instance.ready.IsFaulted) { instance.dead = true; instance.Close(); instance = null; }
+        // прошлый запуск WebView2 не удался (старый процесс ещё не закрылся, только что поставили WebView2)
+        // или браузер плеера закрылся — пробуем заново
+        if (instance != null && (instance.ready.IsFaulted || instance.dead))
+        {
+            instance.dead = true;
+            try { instance.Close(); } catch { }   // мёртвое окно могли уже закрыть крестиком — второй Close не нужен
+            instance = null;
+        }
         return instance ??= new PlayerWindow();
     }
 
@@ -115,8 +139,8 @@ public partial class PlayerWindow : Window
         catch { return new(); }   // WebView2 закрылся посреди запроса
     }
 
-    // не запустился — считаем, что встроенного плеера нет (кнопки повтора/перемешать не шлём в пустоту)
-    public static bool IsRunning => instance != null && !instance.ready.IsFaulted;
+    // не запустился или закрылся — считаем, что встроенного плеера нет (кнопки повтора/перемешать не шлём в пустоту)
+    public static bool IsRunning => instance != null && !instance.ready.IsFaulted && !instance.dead;
 
     // Нажать кнопку в плеере YouTube Music (повтор / перемешать) — Windows этого не умеет за браузер
     // Режим повтора на странице YouTube Music: у панели плеера есть атрибут repeat-mode = NONE / ALL / ONE.
@@ -144,6 +168,28 @@ public partial class PlayerWindow : Window
         catch { return Windows.Media.MediaPlaybackAutoRepeatMode.None; }   // страница не ответила — считаем «выкл»
     }
 
+    // Какой аккаунт выбран на странице: номер входа (SESSION_INDEX) и бренд-аккаунт (DELEGATED_SESSION_ID).
+    // Страница шлёт их в каждом запросе — без них сайт отдаёт библиотеку основного аккаунта.
+    // Страница не ответила (грузится, открыт вход Google) — берём прошлый ответ
+    static (string Index, string PageId) account = ("0", "");
+    public static async Task<(string Index, string PageId)> Account()
+    {
+        try
+        {
+            var p = Get();
+            await p.ready;
+            var json = await p.Dispatcher.InvokeAsync(() => p.Web.CoreWebView2.ExecuteScriptAsync(
+                    "typeof ytcfg == 'undefined' ? null : [String(ytcfg.get('SESSION_INDEX') ?? 0), String(ytcfg.get('DELEGATED_SESSION_ID') ?? '')]"))
+                .Task.Unwrap().WaitAsync(TimeSpan.FromSeconds(1));
+            // только цифры — в заголовок запроса ничего постороннего не попадёт
+            if (System.Text.Json.JsonSerializer.Deserialize<string[]>(json) is [var i, var id]
+                && System.Text.RegularExpressions.Regex.IsMatch(i, @"^\d+$") && System.Text.RegularExpressions.Regex.IsMatch(id, @"^\d*$"))
+                account = (i, id);
+        }
+        catch { }
+        return account;
+    }
+
     public static void Click(string selector) =>
         _ = instance?.Web.CoreWebView2?.ExecuteScriptAsync(
             $"document.querySelector('ytmusic-player-bar {selector}')?.click()");
@@ -167,6 +213,7 @@ public partial class PlayerWindow : Window
             _ = p.KickPlay(id);
             return;
         }
+        if (id != playId) return;   // пока пробовали быстрый путь, включили другое — старую ссылку не открываем
         p.Web.CoreWebView2.Navigate(url);
         if (watch) _ = p.KickPlay(id);
     }
@@ -252,5 +299,9 @@ public partial class PlayerWindow : Window
         if (Quitting || dead) return;
         e.Cancel = true;
         MoveAway();
+        // окно уехало за экран, но осталось активным: клавиши шли бы в спрятанный YouTube Music,
+        // а окно плейлистов (вход) не узнавало, что к нему вернулись. Прячем на миг — Windows отдаёт фокус
+        // окну под нами; показываем снова без фокуса (ShowActivated=False), музыка играет дальше, как при HidePage
+        Dispatcher.BeginInvoke(() => { Hide(); Show(); });
     }
 }

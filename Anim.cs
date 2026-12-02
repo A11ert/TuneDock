@@ -85,6 +85,12 @@ static class Anim
     public static void SwapCover(Image front, Image next, ImageSource? cover)
     {
         if (front.Source == cover) return;
+        if (cover == null)   // обложки нет — старая плавно гаснет, а не пропадает рывком
+        {
+            next.Source = front.Source; front.Source = null; next.Opacity = 1;
+            To(next, UIElement.OpacityProperty, 0, 300, done: () => next.Source = null);
+            return;
+        }
         next.Source = cover;
         next.Opacity = 0;
         To(next, UIElement.OpacityProperty, 1, 300, done: () =>
@@ -102,9 +108,20 @@ static class Anim
             var t = Shift(text);
             t.BeginAnimation(TranslateTransform.XProperty, null);
             t.X = 0;
+            text.TextTrimming = TextTrimming.None;   // меряем название целиком, без «…»
+            text.Margin = new Thickness(0);          // и без отступа от прошлой прокрутки (он ниже)
+            text.UpdateLayout();
             var extra = text.ActualWidth - box.ActualWidth;
-            if (extra <= 2 || !Settings.Current.Marquee || Speed == 0 || !text.IsVisible) return;   // окно спрятано — не крутим зря
+            if (extra <= 2 || !Settings.Current.Marquee || Speed == 0 || !text.IsVisible || !Media.IsPlaying)
+            {
+                // Не крутим — длинное название кончается «…», а не обрезано посреди буквы (и само подстраивается, когда виджет сужается)
+                text.TextTrimming = TextTrimming.CharacterEllipsis;
+                return;   // окно спрятано или пауза — не крутим зря
+            }
 
+            // Отрицательный отступ: без него Grid обрежет название по своей ширине ещё до сдвига, и уехавший текст пропадёт.
+            // Лишнее всё равно прячет сам TitleBox (ClipToBounds)
+            text.Margin = new Thickness(0, 0, -extra, 0);
             var pause = TimeSpan.FromSeconds(2);
             var run = TimeSpan.FromSeconds(extra / 30);   // 30 пикселей в секунду
             var anim = new DoubleAnimationUsingKeyFrames { RepeatBehavior = RepeatBehavior.Forever };

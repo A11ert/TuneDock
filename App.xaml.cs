@@ -18,6 +18,7 @@ public partial class App : Application
         {
             try
             {
+                Directory.CreateDirectory(YouTube.Folder);   // на новом компьютере папки ещё нет — без неё ошибка не запишется
                 var log = Path.Combine(YouTube.Folder, "error.log");
                 // файл не больше ~1 МБ, чтобы повторяющаяся ошибка (например, в таймере) не забила диск
                 if (!File.Exists(log) || new FileInfo(log).Length < 1_000_000)

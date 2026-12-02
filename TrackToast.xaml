@@ -17,8 +17,15 @@
                 <ColumnDefinition Width="52"/>
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
-            <Border CornerRadius="6" Background="{DynamicResource Card}" ClipToBounds="True">
-                <Image x:Name="CoverImage" Stretch="UniformToFill"/>
+            <!-- Пока обложки нет (браузер присылает её на пару секунд позже) — значок ноты, как в мини-плеере -->
+            <Border Height="52" CornerRadius="6" Background="{DynamicResource Card}">
+                <!-- ClipToBounds режет прямоугольником и не видит CornerRadius — скругляем обложку своей геометрией -->
+                <Border.Clip><RectangleGeometry Rect="0,0,52,52" RadiusX="6" RadiusY="6"/></Border.Clip>
+                <Grid>
+                    <TextBlock Text="&#xE8D6;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="22"
+                               Foreground="{DynamicResource Fg3}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    <Image x:Name="CoverImage" Stretch="UniformToFill"/>
+                </Grid>
             </Border>
             <StackPanel Grid.Column="1" Margin="12,0,4,0" VerticalAlignment="Center">
                 <TextBlock x:Name="TitleText" Foreground="{DynamicResource Fg}" FontSize="14" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>

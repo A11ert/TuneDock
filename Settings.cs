@@ -21,6 +21,7 @@ public class AppSettings
     public bool Equalizer { get; set; } = true;
     public bool Marquee { get; set; } = true;
     public int MiniBackground { get; set; } = 1;   // фон из обложки: 0 нет, 1-3 — стили как во FluentFlyout
+    public int ButtonStyle { get; set; } = 0;      // кнопки: 0 акцент, 1 минимальный, 2 мягкий (в кружках), 3 контур
 
     // Виджет в панели задач
     public int TaskbarPosition { get; set; } = 2;     // 0 слева, 1 по центру, 2 у часов, 3 где отпустил

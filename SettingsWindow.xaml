@@ -93,7 +93,7 @@
                     <TextBlock Text="TuneDock" FontSize="13" VerticalAlignment="Center"/>
                 </StackPanel>
                 <StackPanel>
-                    <RadioButton Style="{StaticResource NavItem}" GroupName="Nav" Tag="&#xE790;" Content="{DynamicResource L.NavLook}" Checked="OnNav" x:Name="NavLook" IsChecked="True"/>
+                    <RadioButton Style="{StaticResource NavItem}" GroupName="Nav" Tag="&#xE790;" Content="{DynamicResource L.NavLook}" Checked="OnNav" IsChecked="True"/>
                     <RadioButton Style="{StaticResource NavItem}" GroupName="Nav" Tag="&#xE768;" Content="{DynamicResource L.NavMini}" Checked="OnNav" x:Name="NavMini"/>
                     <RadioButton Style="{StaticResource NavItem}" GroupName="Nav" Tag="&#xE75B;" Content="{DynamicResource L.NavBar}" Checked="OnNav" x:Name="NavBar"/>
                     <RadioButton Style="{StaticResource NavItem}" GroupName="Nav" Tag="&#xEA8F;" Content="{DynamicResource L.NavToast}" Checked="OnNav" x:Name="NavToast"/>
@@ -253,6 +253,20 @@
                                     </StackPanel>
                                 </Border>
                                 <TextBlock Text="{DynamicResource L.Background}" Style="{StaticResource CardText}"/>
+                            </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource SettingCard}">
+                            <DockPanel>
+                                <TextBlock Text="&#xE768;" Style="{StaticResource CardIcon}"/>
+                                <Border Style="{StaticResource Pill}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton Style="{StaticResource Segment}" GroupName="ButtonStyle" Tag="ButtonStyle:0" Content="{DynamicResource L.BtnAccent}"/>
+                                        <RadioButton Style="{StaticResource Segment}" GroupName="ButtonStyle" Tag="ButtonStyle:1" Content="{DynamicResource L.BtnMinimal}"/>
+                                        <RadioButton Style="{StaticResource Segment}" GroupName="ButtonStyle" Tag="ButtonStyle:2" Content="{DynamicResource L.BtnSoft}"/>
+                                        <RadioButton Style="{StaticResource Segment}" GroupName="ButtonStyle" Tag="ButtonStyle:3" Content="{DynamicResource L.BtnOutline}"/>
+                                    </StackPanel>
+                                </Border>
+                                <TextBlock Text="{DynamicResource L.ButtonStyle}" Style="{StaticResource CardText}"/>
                             </DockPanel>
                         </Border>
                     </StackPanel>

@@ -21,7 +21,6 @@ public partial class MiniWindow : Window
 
     static readonly string PosFile = Path.Combine(YouTube.Folder, "window.json");
     const double Peek = 6;        // сколько пикселей торчит из стены
-    const double BarWidth = 290;  // ширина виджета в панели задач
 
     LibraryWindow? library;
     BarWindow? bar;            // виджет в панели задач (есть, только когда плеер «в панели»)
@@ -31,11 +30,12 @@ public partial class MiniWindow : Window
     bool tucked;               // спрятан в стене (торчит 6 px) — анимаций там не видно, не тратим на них кадры
     Side dock;                 // свободно / в стене / в панели задач
     double homeLeft, homeTop;  // где стоит, если свободно
-    bool taskbarLost;          // панель задач пропала (перезапуск Проводника) — когда вернётся, вернём и виджет
+    bool taskbarLost;          // панель задач пропала (перезапуск Проводника) или её не было при запуске — когда появится, вернём и виджет
     double barLeft = -1;       // где стоит в панели задач
     double? target;            // куда окно едет сейчас
     string? shownTrack;
-    string? marqueeKey;        // с какими настройками бегущая строка уже запущена
+    bool? shownPlaying;        // пауза или играет — с каким состоянием бегущая строка уже запущена
+    string? marqueeKey;       // с какими настройками бегущая строка уже запущена
     int ticks;
 
     // Настройки, от которых зависит бегущая строка: включена ли, скорость анимаций, кнопки в виджете (меняют ширину названия)
@@ -131,18 +131,20 @@ public partial class MiniWindow : Window
             if (shownTrack == null) SetTexts();
             else Anim.SwapText(TextColumn, SetTexts);
             shownTrack = track;
+            trackAt = DateTime.Now;
+            _ = RecheckBackground();   // у песни без обложки событий может больше не быть — проверим фон сами
         }
+        // Пауза — строка встаёт в начало и стоит (иначе крутилась бы вечно и грузила процессор), снова играет — бежит
+        if (shownPlaying != Media.IsPlaying) { shownPlaying = Media.IsPlaying; Remarquee(); bar?.Remarquee(); }
         Anim.SwapCover(CoverImage, CoverNext, Media.Cover);
         bar?.ShowTrack();
         UpdateEq();
         ShowBackground();
 
-        // Повтор / перемешать: включено — цветом акцента, выключено — полупрозрачные (как во FluentFlyout)
-        ShuffleButton.SetResourceReference(ForegroundProperty, Media.Shuffle || Media.ShuffledByUs ? "Accent" : "Fg");
-        RepeatButton.SetResourceReference(ForegroundProperty,
-            Media.Repeat == Windows.Media.MediaPlaybackAutoRepeatMode.None ? "Fg" : "Accent");
+        // Повтор одной песни — свой значок; цвет и вид кнопок (кружок акцента / бледные) задаёт SetToggle
         RepeatButton.Content = Media.Repeat == Windows.Media.MediaPlaybackAutoRepeatMode.Track ? "" : "";
-        SetToggle(ShuffleButton, Media.ShuffleAvailable, Media.Shuffle || Media.ShuffledByUs, "Shuffle");
+        // Перемешано ли сейчас: плеер сам говорит Windows; наш флаг — только для встроенного YouTube Music (у Spotify и др. он чужой)
+        SetToggle(ShuffleButton, Media.ShuffleAvailable, Media.CanShuffle ? Media.Shuffle : Media.IsEmbedded && Media.ShuffledByUs, "Shuffle");
         SetToggle(RepeatButton, Media.RepeatAvailable, Media.Repeat != Windows.Media.MediaPlaybackAutoRepeatMode.None, "Repeat");
 
         PlayButton.Content = Media.IsPlaying ? "" : "";   // пауза / play
@@ -165,15 +167,29 @@ public partial class MiniWindow : Window
     static void SetToggle(System.Windows.Controls.Button b, bool available, bool on, string name)
     {
         b.IsEnabled = available;
-        // Включено — кнопка-кружок цвета акцента (как «играть»), чтобы сразу было видно; выключено — обычный значок
+        // Включено — выделяем так же, как «играть» в выбранном стиле кнопок, чтобы сразу было видно; выключено — обычный значок
         var lit = available && on;
-        b.Style = (Style)Application.Current.FindResource(lit ? "AccentButton" : "IconButton");
-        if (lit) b.ClearValue(ForegroundProperty);           // цвет значка на кружке задаёт сам стиль (OnAccent)
-        else b.SetResourceReference(ForegroundProperty, "Fg");
+        StyleButton(b, main: false, lit);
         b.Opacity = !available ? 0.25 : lit ? 1 : 0.6;
         // ничего не играет — просто название кнопки, винить браузер не за что
-        b.ToolTip = available || !Media.HasPlayer ? Loc.T(name) : Loc.T("NotSupported");
-        System.Windows.Controls.ToolTipService.SetShowOnDisabled(b, true);
+        b.ToolTip = available || !Media.HasPlayer ? Loc.T(name) : Loc.T("NotSupported");   // видна и на выключенной кнопке (ShowOnDisabled в XAML)
+    }
+
+    // Стиль кнопок из настроек: 0 акцент (как во FluentFlyout), 1 минимальный, 2 мягкий (все в кружках), 3 контур.
+    // main — «играть/пауза», lit — включённый повтор/перемешивание
+    static void StyleButton(System.Windows.Controls.Button b, bool main, bool lit)
+    {
+        var key = Settings.Current.ButtonStyle switch
+        {
+            1 => "IconButton",                                  // всё простыми значками
+            2 => lit ? "AccentButton" : "SoftButton",            // всё в полупрозрачных кружках, включённое — кружок акцента
+            3 => main || lit ? "OutlineButton" : "IconButton",   // «играть» и включённое — в кольце акцента
+            _ => main || lit ? "AccentButton" : "IconButton"     // «играть» и включённое — круг акцента
+        };
+        b.Style = (Style)Application.Current.FindResource(key);   // цвет значка задаёт сам стиль: Fg, OnAccent или Accent
+        // В минимальном стиле включённое видно только по цвету значка
+        if (lit && key == "IconButton") b.SetResourceReference(ForegroundProperty, "Accent");
+        else b.ClearValue(ForegroundProperty);
     }
 
     void SetTexts()
@@ -240,8 +256,12 @@ public partial class MiniWindow : Window
         {
             SetTucked(false);
             Visibility = Visibility.Hidden;
-            bar.Visibility = userHidden || fullscreen ? Visibility.Hidden : Visibility.Visible;
-            if (ticks % 30 == 0 && !bar.Dragging) bar.Place();   // пока виджет тащат — не ставим его на место
+            var show = !userHidden && !fullscreen;
+            if (show && !bar.IsVisible) bar.Place();   // вернулись из игры / из трея — сначала на место: значки могли сдвинуться, пока нас не было
+            bar.Visibility = show ? Visibility.Visible : Visibility.Hidden;
+            // пока тащат — не трогаем; спрятан — панель задач опрашиваем реже (раз в 5 с, а не 1,5): в игре это лишняя работа,
+            // но значки должны быть свежими, когда виджет вернётся
+            if (!bar.Dragging && (bar.IsVisible ? ticks % 30 == 0 : ticks % 100 == 0)) bar.Place();
             return;
         }
 
@@ -283,6 +303,16 @@ public partial class MiniWindow : Window
             : (peek ? a.Left : a.Left - Width + Peek);
     }
 
+    // Стена — только у внешнего края основного экрана: если там другой монитор или боковая панель задач, «спрятанное» окно торчало бы на нём целиком
+    static bool Wall(Side s)
+    {
+        var a = SystemParameters.WorkArea;
+        return s == Side.Left
+            ? SystemParameters.VirtualScreenLeft > -1 && a.Left < 1
+            : SystemParameters.VirtualScreenLeft + SystemParameters.VirtualScreenWidth < SystemParameters.PrimaryScreenWidth + 1
+              && a.Right > SystemParameters.PrimaryScreenWidth - 1;
+    }
+
     bool MouseNear()
     {
         if (!GetCursorPos(out var p) || PresentationSource.FromVisual(this) is not { } src) return false;
@@ -305,35 +335,52 @@ public partial class MiniWindow : Window
     void ShowBackground()
     {
         var style = Settings.Current.MiniBackground;
-        // Новая песня, а её обложка ещё не пришла — оставляем прошлый фон, чтобы он не пропадал на секунду
-        if (style != 0 && Media.Cover == null && Media.HasTrack && style == shownBgStyle && BgLayer.Visibility == Visibility.Visible) return;
+        // Новая песня, а её обложка ещё не пришла — до 6 с оставляем прошлый фон, чтобы он не пропадал на секунду
+        if (style != 0 && Media.Cover == null && Media.HasPlayer && style == shownBgStyle && BgLayer.Visibility == Visibility.Visible
+            && DateTime.Now - trackAt < TimeSpan.FromSeconds(6)) return;
         if (style == 0 || Media.Cover == null)
         {
+            BgLayer.BeginAnimation(OpacityProperty, null);   // фон гас ради новой обложки — отменяем, иначе он вернёт картинку в спрятанный слой
             BgLayer.Visibility = Visibility.Collapsed;
             BgArt.Source = null;
             return;
         }
-        // та же обложка и тот же стиль — ничего не делаем (ShowTrack вызывается и на паузу, и на смену времени)
-        if (BgArt.Source == Media.Cover && style == shownBgStyle && BgLayer.Visibility == Visibility.Visible) return;
+        // та же обложка и тот же стиль — ничего не делаем (ShowTrack вызывается и на паузу, и на смену времени).
+        // Сравниваем с bgCover, а не с BgArt.Source: пока старый фон гаснет, в картинке ещё старая обложка
+        if (Media.Cover == bgCover && style == shownBgStyle && BgLayer.Visibility == Visibility.Visible) return;
         shownBgStyle = style;
-
-        BgArt.Stretch = style == 2 ? System.Windows.Media.Stretch.Fill : System.Windows.Media.Stretch.UniformToFill;
-        BgScale.ScaleX = BgScale.ScaleY = style == 2 ? 1.8 : 1.2;
-        BgBlur.Radius = style == 2 ? 200 : 50;
-        BgArt.OpacityMask = style == 1 ? EdgeFade : null;
+        var cover = bgCover = Media.Cover;
         var opacity = style switch { 2 => 0.8, 3 => 0.3, _ => 1.0 };
 
         // Новая обложка проявляется плавно. Важно: анимируем прозрачность всего слоя BgLayer, а не самой картинки внутри.
         // Слой «запечён» (BitmapCache): размытие считается один раз, а прозрачность слоя видеокарта меняет даром.
         // Если анимировать картинку внутри — размытие пересчитывается на каждом кадре, и смена трека тормозит
-        BgArt.Opacity = opacity;
-        BgArt.Source = Media.Cover;
-        BgLayer.Visibility = Visibility.Visible;
-        BgLayer.Opacity = 0;
-        Anim.To(BgLayer, OpacityProperty, 1, 400);
+        void Swap()
+        {
+            BgArt.Stretch = style == 2 ? System.Windows.Media.Stretch.Fill : System.Windows.Media.Stretch.UniformToFill;
+            BgScale.ScaleX = BgScale.ScaleY = style == 2 ? 1.8 : 1.2;
+            BgBlur.Radius = style == 2 ? 200 : 50;
+            BgArt.OpacityMask = style == 1 ? EdgeFade : null;
+            BgArt.Opacity = opacity;
+            BgArt.Source = cover;
+            Anim.To(BgLayer, OpacityProperty, 1, 400);
+        }
+        // Фон уже на экране — старый сначала быстро гаснет, потом проявляется новый (раньше старый пропадал рывком)
+        if (BgLayer.Visibility == Visibility.Visible) Anim.To(BgLayer, OpacityProperty, 0, 150, done: Swap);
+        else { BgLayer.Visibility = Visibility.Visible; BgLayer.Opacity = 0; Swap(); }
+    }
+
+    // Через 6 с смотрим на фон ещё раз: у новой песни так и нет обложки — убираем фон прошлой
+    async Task RecheckBackground()
+    {
+        await Task.Delay(6100);   // await в UI-потоке — и продолжение в UI-потоке, WPF трогать можно
+        ShowBackground();
+        bar?.ShowTrack();         // и фон виджета в панели задач: там тот же предел 6 с
     }
 
     int shownBgStyle;   // какой стиль фона уже на экране
+    System.Windows.Media.Imaging.BitmapImage? bgCover;   // какая обложка на фоне (или уже проявляется вместо старой)
+    DateTime trackAt;   // когда началась показанная песня — прошлый фон держим не дольше 6 с
 
     // Маска «края растворяются»: в центре обложка видна целиком, к краям — исчезает
     static readonly System.Windows.Media.Brush EdgeFade = MakeEdgeFade();
@@ -357,7 +404,13 @@ public partial class MiniWindow : Window
             {
                 bar = new BarWindow();
                 bar.Clicked += ToggleLibrary;
-                bar.Moved += () => { barLeft = bar.CustomLeft; SavePos(); };
+                bar.Moved += () =>
+                {
+                    barLeft = bar.CustomLeft;
+                    SavePos();
+                    // передвинули сами — значит «где отпустил», как при броске мини-плеера (иначе виджет прыгал бы обратно)
+                    if (Settings.Current.TaskbarPosition != 3) Settings.Set("TaskbarPosition", 3);
+                };
                 bar.PulledOut += PullOutOfTaskbar;
             }
             bar.CustomLeft = barLeft;
@@ -379,6 +432,9 @@ public partial class MiniWindow : Window
             SeekRow.Visibility = s.ShowSeekbar ? Visibility.Visible : Visibility.Collapsed;
             ProgressTrack.Visibility = s.ShowSeekbar ? Visibility.Collapsed : Visibility.Visible;
             RepeatButton.Visibility = ShuffleButton.Visibility = s.ShowRepeatShuffle ? Visibility.Visible : Visibility.Collapsed;
+            StyleButton(PlayButton, main: true, lit: false);   // стиль кнопок из настроек (повтор/перемешивание красит SetToggle)
+            StyleButton(PrevButton, main: false, lit: false);
+            StyleButton(NextButton, main: false, lit: false);
             Width = 310 * scale;
             Height = (s.ShowSeekbar ? 120 : 102) * scale;
             Top = Math.Clamp(homeTop, a.Top, Math.Max(a.Top, a.Bottom - Height));   // на экране поджимаем, а запомненное место не трогаем
@@ -390,12 +446,8 @@ public partial class MiniWindow : Window
 
     // Плеер не умеет перематывать (или нет длины) — клик ничего не делает, ползунок сам вернётся
     void OnSeek(object s, MouseButtonEventArgs e) { if (Media.CanSeek) Media.Seek(SeekSlider.Value * Media.Duration); }
-    void OnShuffle(object s, RoutedEventArgs e)
-    {
-        // Кнопка загорается и горит, пока очередь перемешана (Media.ShuffledByUs) — ShowTrack сам её покрасит
-        Media.ToggleShuffle();
-        ShowTrack();
-    }
+    // Кнопку перекрасит ShowTrack по Media.Changed (горит, пока очередь перемешана — Media.ShuffledByUs)
+    void OnShuffle(object s, RoutedEventArgs e) => Media.ToggleShuffle();
     void OnRepeat(object s, RoutedEventArgs e) => Media.CycleRepeat();
     void OnPrev(object s, RoutedEventArgs e) => Media.Previous();
     void OnPlay(object s, RoutedEventArgs e) => Media.PlayPause();
@@ -435,7 +487,7 @@ public partial class MiniWindow : Window
         {
             // Опустили на панель задач — превращаемся в виджет внутри неё, там, где отпустили
             dock = Side.Taskbar;
-            barLeft = Left + Width / 2 - BarWidth / 2;
+            barLeft = Math.Max(0, Left + Width / 2 - BarWindow.FullWidth / 2);   // у левого края не уходим в минус: -1 значит «не задано»
             homeLeft = Math.Clamp(homeLeft, a.Left, a.Right - 310);
             SavePos();
             Settings.Set("TaskbarPosition", 3);   // «где отпустил»; заодно применит режим
@@ -447,8 +499,8 @@ public partial class MiniWindow : Window
 
             // Отпустили у края экрана — окно «вдавливается» в стену
             const double snap = 8;
-            if (Left <= a.Left + snap) dock = Side.Left;
-            else if (Left + Width >= a.Right - snap) dock = Side.Right;
+            if (Wall(Side.Left) && Left <= a.Left + snap) dock = Side.Left;
+            else if (Wall(Side.Right) && Left + Width >= a.Right - snap) dock = Side.Right;
             else { dock = Side.None; homeLeft = Math.Clamp(Left, a.Left, a.Right - 310); }
         }
         ApplySize();
@@ -496,11 +548,13 @@ public partial class MiniWindow : Window
         {
             if (JsonSerializer.Deserialize<WindowPos>(File.ReadAllText(PosFile)) is { } p)
             {
-                var a = SystemParameters.WorkArea;
                 dock = p.Dock == Side.Taskbar && TaskbarHeight <= 20 ? Side.None : p.Dock;
-                homeLeft = Math.Clamp(p.Left, a.Left, a.Right - 310);
-                homeTop = Math.Clamp(p.Top, a.Top, a.Bottom - 102);
-                barLeft = p.BarLeft;
+                taskbarLost = p.Dock == Side.Taskbar && dock == Side.None;   // панели задач сейчас нет (автоскрытие, Проводник ещё не запустился) — вернём виджет, когда она появится
+                if ((dock is Side.Left or Side.Right) && !Wall(dock)) dock = Side.None;   // справа/слева теперь соседний монитор — стену не восстанавливаем
+                // запомненное место не поджимаем: на экран его вписывают WantedLeft и ApplySize
+                homeLeft = p.Left;
+                homeTop = p.Top;
+                barLeft = p.BarLeft < 0 && p.BarLeft != -1 ? 0 : p.BarLeft;   // старые файлы могли запомнить минус у левого края — это «в самом начале», а -1 так и значит «не задано»
             }
         }
         catch { }   // файла ещё нет — стоим в углу по умолчанию

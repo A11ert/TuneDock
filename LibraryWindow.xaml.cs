@@ -1,22 +1,16 @@
 using System.Collections.ObjectModel;
-using System.Diagnostics;
-using System.IO;
-using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Input;
 
 namespace TuneDock;
 
-// Manual = добавлен по ссылке вручную (сохраняется в файл); false = пришёл из аккаунта Google
-public record Playlist(string Name, string Url, bool Manual = true);
+// Плейлист из аккаунта YouTube Music
+public record Playlist(string Name, string Url);
 
 public partial class LibraryWindow : Window
 {
-    static readonly string SaveFile = Path.Combine(
-        YouTube.Folder, "playlists.json");
-
-    readonly ObservableCollection<Playlist> playlists = new(Load());
+    readonly ObservableCollection<Playlist> playlists = new();
     bool closed, signingIn, closingAnimated, shown;
     bool warming;   // сейчас запускается встроенный плеер — потерю фокуса не считаем «кликом мимо»
     readonly Window anchor;   // мини-плеер или виджет в панели задач, рядом с которым стоим
@@ -71,7 +65,7 @@ public partial class LibraryWindow : Window
         }));
         KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
 
-        // Клик в любое другое место — окно закрывается (кроме момента входа в Google)
+        // Клик в любое другое место — окно закрывается (кроме момента входа в YouTube Music)
         Closed += (_, _) => closed = true;
         Deactivated += (_, _) =>
         {
@@ -85,7 +79,7 @@ public partial class LibraryWindow : Window
             Topmost = true;
             _ = LoadPlaylists();
         };
-        ShowGoogleButton();
+        ShowAccountButton();
 
         // Громкость обновляем два раза в секунду (её могли поменять кнопками на клавиатуре)
         var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
@@ -101,14 +95,8 @@ public partial class LibraryWindow : Window
 
         // Уже входили раньше: сразу показываем плейлисты из памяти, а свежие подтягиваем в фоне (после запуска плеера, см. выше)
         var cached = Cache.Playlists();
-        if (cached != null)
-            for (int i = 0; i < cached.Count; i++)
-            {
-                var p = cached[i];
-                // «Понравившаяся музыка» в памяти могла остаться на старом языке — берём текущий
-                if (!p.Manual && p.Url.EndsWith("list=LM")) p = p with { Name = Loc.T("LikedMusic") };
-                playlists.Insert(i, p);
-            }
+        // «Понравившаяся музыка» в памяти могла остаться на старом языке — берём текущий
+        if (cached != null) foreach (var p in cached) playlists.Add(p.Url.EndsWith("list=LM") ? p with { Name = Loc.T("LikedMusic") } : p);
     }
 
     // Закрытие: сначала уезжаем вниз и гаснем, потом закрываемся по-настоящему
@@ -123,20 +111,23 @@ public partial class LibraryWindow : Window
         Anim.To(this, TopProperty, Top + 16, 160, done: () => Dispatcher.BeginInvoke(() => { if (!closed) Close(); }));
     }
 
+    bool quietRows;   // список уже был на экране — при обновлении строки не появляются заново
+
     // Строки плейлистов появляются по очереди, сверху вниз
     void OnRowLoaded(object s, RoutedEventArgs e)
     {
+        if (quietRows) return;
         var row = (FrameworkElement)s;
         var i = playlists.IndexOf((Playlist)row.DataContext);
         Anim.Appear(row, 6, 220, 80 + Math.Min(i, 12) * 35);
     }
 
-    void ShowGoogleButton() =>
-        GoogleButton.ToolTip = YouTube.IsSignedIn ? Loc.T("RefreshPlaylists") : Loc.T("SignInYTM");
+    void ShowAccountButton() =>
+        AccountButton.ToolTip = YouTube.IsSignedIn ? Loc.T("RefreshPlaylists") : Loc.T("SignInYTM");
 
     // Вошли — значок просто обновляет список. Не вошли — открываем YouTube Music, чтобы войти.
     // Выйти можно только через меню в трее
-    async void OnGoogle(object s, RoutedEventArgs e)
+    async void OnAccount(object s, RoutedEventArgs e)
     {
         if (YouTube.IsSignedIn) { await LoadPlaylists(); return; }
         try
@@ -156,15 +147,16 @@ public partial class LibraryWindow : Window
     {
         if (loading) return;   // уже грузим — второй раз параллельно не надо
         loading = true;
-        if (!playlists.Any(p => !p.Manual)) StatusText.Text = Loc.T("Loading");   // в памяти пусто — покажем, что грузим
+        if (playlists.Count == 0) StatusText.Text = Loc.T("Loading");   // в памяти пусто — покажем, что грузим
         try
         {
             var mine = await YouTube.LoadMyPlaylists();
             // Список не поменялся — ничего не трогаем, чтобы строки не мигали
-            if (!playlists.Where(p => !p.Manual).SequenceEqual(mine))
+            if (!playlists.SequenceEqual(mine))
             {
-                foreach (var p in playlists.Where(p => !p.Manual).ToList()) playlists.Remove(p);
-                for (int i = 0; i < mine.Count; i++) playlists.Insert(i, mine[i]);
+                quietRows = playlists.Count > 0;   // строки уже показаны (из памяти) — меняем их без анимации
+                playlists.Clear();
+                foreach (var p in mine) playlists.Add(p);
             }
             if (YouTube.IsSignedIn) Cache.SavePlaylists(mine);   // пока грузили, могли выйти из аккаунта — тогда не сохраняем
             StatusText.Text = "";
@@ -173,16 +165,16 @@ public partial class LibraryWindow : Window
         catch (NotSignedInException)
         {
             // не вошли (или вышли) — плейлисты прошлого входа не показываем
-            foreach (var p in playlists.Where(p => !p.Manual).ToList()) playlists.Remove(p);
+            playlists.Clear();
             Cache.Clear();
             StatusText.Text = Loc.T("SignInYTMHint");
         }
         catch (Exception ex)
         {
-            StatusText.Text = Loc.T("Failed") + ex.Message;
+            StatusText.Text = Loc.T("Failed") + YouTube.Why(ex);
         }
         finally { loading = false; }
-        ShowGoogleButton();
+        ShowAccountButton();
     }
 
     // Заранее загружаем песни плейлистов, которых ещё нет в памяти — тогда и первый клик мгновенный
@@ -195,9 +187,9 @@ public partial class LibraryWindow : Window
         {
             foreach (var p in list)
             {
-                if (!YouTube.IsSignedIn) break;   // вышли из аккаунта — фоновая загрузка не должна открывать вход Google
+                if (!YouTube.IsSignedIn) break;   // вышли из аккаунта — дальше в фоне не грузим
                 var id = ListId(p);
-                if (id == "" || Cache.Has(id)) continue;   // уже есть — сам файл не читаем, только проверяем
+                if (Cache.Has(id)) continue;   // уже есть — сам файл не читаем, только проверяем
                 try
                 {
                     var tracks = await YouTube.LoadTracks(id);
@@ -286,13 +278,6 @@ public partial class LibraryWindow : Window
         return Math.Max(a.Top + 12, Math.Min(top, a.Bottom - h - 12));   // если окно выше экрана — прижимаем к верху (Clamp тут упал бы)
     }
 
-    void OnDelete(object s, RoutedEventArgs e)
-    {
-        playlists.Remove((Playlist)((FrameworkElement)s).DataContext);
-        Save();
-        e.Handled = true;   // чтобы не сработал клик по строке
-    }
-
     Playlist? opened;            // плейлист, чьи песни сейчас на экране
     string openedId = "";
 
@@ -308,11 +293,10 @@ public partial class LibraryWindow : Window
         TrackList.ItemsSource = null;
 
         // Есть в памяти — показываем сразу, без ожидания
-        var cached = openedId == "" ? null : Cache.Tracks(openedId);
+        var cached = Cache.Tracks(openedId);
         if (cached != null) ShowTracks(cached);
         ShowScreen(tracks: true);
 
-        if (openedId == "") return;
         if (cached == null) TracksStatus.Text = Loc.T("LoadingSongs");
 
         // В фоне сверяемся с YouTube: если в плейлисте что-то поменялось — тихо обновляем список
@@ -325,13 +309,13 @@ public partial class LibraryWindow : Window
         }
         catch (NotSignedInException)
         {
-            ShowGoogleButton();
+            ShowAccountButton();
             if (opened == p && cached == null) TracksStatus.Text = Loc.T("SignInToSeeSongs");
         }
         catch (Exception ex)
         {
             // пока грузили, могли открыть другой плейлист — его статус не трогаем
-            if (opened == p && cached == null) TracksStatus.Text = Loc.T("LoadFailed") + ex.Message;
+            if (opened == p && cached == null) TracksStatus.Text = Loc.T("LoadFailed") + YouTube.Why(ex);
         }
     }
 
@@ -339,7 +323,7 @@ public partial class LibraryWindow : Window
 
     void ShowTracks(List<Track> tracks)
     {
-        animateRows = true;
+        animateRows = TrackList.ItemsSource == null;   // первый показ — строки появляются по очереди; тихое обновление из сети — без анимации
         TrackList.ItemsSource = tracks;
         TracksStatus.Text = tracks.Count == 0 ? Loc.T("EmptyPlaylist") : Loc.Songs(tracks.Count);
         MarkNow();
@@ -369,7 +353,7 @@ public partial class LibraryWindow : Window
         if (opened == null) return;
         try
         {
-            await PlayerWindow.Play(openedId != "" ? "https://music.youtube.com/watch?list=" + openedId : opened.Url);
+            await PlayerWindow.Play("https://music.youtube.com/watch?list=" + openedId);
             await HintIfNotSignedIn();
         }
         catch (Exception ex) { TracksStatus.Text = Loc.T("Failed") + ex.Message; }   // нет WebView2 или он не запустился — не роняем программу
@@ -398,9 +382,14 @@ public partial class LibraryWindow : Window
     void MarkNow()
     {
         if (TrackList.ItemsSource is not List<Track> tracks) return;
+        // читаем один раз (Media меняет название из фонового потока); «Ничего не играет»/«Без названия» — не песня, не подсвечиваем
+        var title = Media.HasPlayer && Media.Title != Loc.T("Untitled") ? Media.Title : "";
+        // сначала точное совпадение; «содержит» — только если точного нет (иначе горели «Stay» и «Stay With Me» сразу)
+        var exact = tracks.Any(t => string.Equals(t.Title, title, StringComparison.OrdinalIgnoreCase));
         foreach (var t in tracks)
-            t.IsNow = string.Equals(t.Title, Media.Title, StringComparison.OrdinalIgnoreCase)
-                      || Media.Title.Length > 3 && t.Title.Contains(Media.Title, StringComparison.OrdinalIgnoreCase);
+            t.IsNow = title != "" && (exact
+                ? string.Equals(t.Title, title, StringComparison.OrdinalIgnoreCase)
+                : title.Length > 3 && t.Title.Contains(title, StringComparison.OrdinalIgnoreCase));
     }
 
     void OnTrackLoaded(object s, RoutedEventArgs e)
@@ -426,14 +415,4 @@ public partial class LibraryWindow : Window
         }
     }
     void OnSettings(object s, RoutedEventArgs e) => SettingsWindow.Open();
-
-    static List<Playlist> Load()
-    {
-        // записи без ссылки (файл правили руками) отбрасываем
-        try { return JsonSerializer.Deserialize<List<Playlist>>(File.ReadAllText(SaveFile))?.Where(p => p?.Url != null).ToList() ?? new(); }
-        catch { return new(); }   // файла нет или он битый — начинаем с пустого списка
-    }
-
-    // Через временный файл и без падений (см. Cache.SafeWrite)
-    void Save() => Cache.SafeWrite(SaveFile, JsonSerializer.Serialize(playlists.Where(p => p.Manual)));
 }

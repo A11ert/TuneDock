@@ -47,7 +47,7 @@ static class Volume
     public static (float Level, bool Muted)? ReadMusic() => Use(d =>
     {
         (float, bool)? result = null;
-        ForMusic(d, v => result ??= (v.Volume, v.Mute));
+        ForMusic(d, v => result ??= (v.Volume, v.Mute), all: false);
         return result;
     }, null);
 
@@ -65,29 +65,44 @@ static class Volume
         return 0;
     }, 0);
 
-    // Все звуковые сессии играющей программы (у браузера их бывает несколько)
-    static void ForMusic(MMDevice d, Action<SimpleAudioVolume> act)
+    // Все звуковые сессии играющей программы (у браузера их бывает несколько).
+    // Сначала устройство по умолчанию, потом остальные: в Windows звук программы можно отправить на другое устройство
+    // (Параметры → Звук → Микшер громкости). Порядок важен — громкость и «выключена ли» читаем по первой сессии,
+    // и старая сессия программы на другом устройстве не должна перебить настоящую
+    static void ForMusic(MMDevice def, Action<SimpleAudioVolume> act, bool all = true)
     {
         var source = Media.Source;
         if (string.IsNullOrEmpty(source)) return;
-        var embedded = Media.IsEmbedded ? PlayerWindow.ProcessIds() : null;
+        var embedded = Media.IsEmbedded ? PlayerWindow.ProcessIds() : null;   // у WebView2 спрашиваем один раз, а не на каждое устройство
 
-        var manager = d.AudioSessionManager;
-        manager.RefreshSessions();   // новые сессии (программа только начала играть) без этого не видны
-        var sessions = manager.Sessions;
-        for (int i = 0; i < sessions.Count; i++)
+        // true — нашли на устройстве хоть одну сессию музыки
+        bool On(MMDevice d)
         {
-            using var s = sessions[i];
-            if (s.IsSystemSoundsSession) continue;
-            var pid = (int)s.GetProcessID;
-            if (embedded != null ? embedded.Contains(pid) : IsMusicApp(pid, source))
-                act(s.SimpleAudioVolume);
+            var found = false;
+            var sessions = d.AudioSessionManager.Sessions;   // устройство (и его менеджер сессий) каждый раз новое — свежий список сессий менеджер собирает сам при создании
+            for (int i = 0; i < sessions.Count; i++)
+            {
+                using var s = sessions[i];
+                if (s.IsSystemSoundsSession) continue;
+                var pid = (int)s.GetProcessID;
+                if (embedded != null ? embedded.Contains(pid) : IsMusicApp(pid, source))
+                {
+                    act(s.SimpleAudioVolume);
+                    found = true;
+                }
+            }
+            return found;
         }
+
+        if (On(def) && !all) return;   // читаем громкость: на устройстве по умолчанию нашли — остальные не обходим (таймер 2 раза в секунду)
+        foreach (var d in devices!.EnumerateAudioEndPoints(DataFlow.Render, DeviceState.Active))
+            using (d) if (d.ID != def.ID)   // каждое устройство сразу освобождаем, как в Use
+                try { On(d); } catch { }    // сбой чужого устройства (наушники только что отключили) не отменяет то, что уже нашли на основном
     }
 
     // Принадлежит ли процесс программе, которую Windows назвала источником музыки (SourceAppUserModelId):
-    //  "Spotify.exe" → spotify.exe; "MSEdge" → msedge.exe; "Chrome" → chrome.exe;
-    //  16 шестнадцатеричных знаков → Firefox; "Пакет_издатель!App" → программа из Microsoft Store
+    //  "Spotify.exe" → spotify.exe; "MSEdge" → msedge.exe; "Chrome" и "Chrome._crx_…" → chrome.exe;
+    //  16 шестнадцатеричных знаков → Firefox и браузеры на его основе; "Пакет_издатель!App" → программа из Microsoft Store
     static bool IsMusicApp(int pid, string source)
     {
         var path = ExePath(pid);
@@ -95,7 +110,9 @@ static class Volume
         var name = Path.GetFileNameWithoutExtension(path);
         var src = source.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? source[..^4] : source;
         if (string.Equals(name, src, StringComparison.OrdinalIgnoreCase)) return true;
-        if (src.Length == 16 && src.All(Uri.IsHexDigit)) return string.Equals(name, "firefox", StringComparison.OrdinalIgnoreCase);
+        if (string.Equals(name, src.Split('.')[0], StringComparison.OrdinalIgnoreCase)) return true;   // Chrome._crx_… — приложение-сайт из Chrome/Edge (или другой профиль)
+        if (src.Length == 16 && src.All(Uri.IsHexDigit))   // браузеры на движке Firefox тоже называются хэшем папки установки
+            return name.ToLowerInvariant() is "firefox" or "zen" or "librewolf" or "floorp" or "waterfox" or "mullvadbrowser";
 
         var bang = src.IndexOf('!');
         var family = bang > 0 ? src[..bang] : "";

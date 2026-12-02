@@ -42,6 +42,8 @@ static class Fullscreen
         // браузер, развёрнутый до перехода в полноэкранное видео, остаётся «развёрнутым»
         var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
         if (!GetWindowRect(fg, out var w) || !GetMonitorInfo(MonitorFromWindow(fg, 2), ref info)) return false;
+        // игра на другом мониторе нам не мешает: плеер, виджет и уведомление живут на основном мониторе
+        if ((info.Flags & 1) == 0) return false;   // MONITORINFOF_PRIMARY
         var m = info.Monitor;
         return Math.Abs(w.Left - m.Left) <= 1 && Math.Abs(w.Top - m.Top) <= 1
             && Math.Abs(w.Right - m.Right) <= 1 && Math.Abs(w.Bottom - m.Bottom) <= 1;

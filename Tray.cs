@@ -61,8 +61,11 @@ static class Tray
         lastLight = light;
         using var bmp = new Bitmap(32, 32);
         using (var g = Graphics.FromImage(bmp))
-        using (var font = new Font("Segoe Fluent Icons", 26, GraphicsUnit.Pixel))
+        using (var fluent = new Font("Segoe Fluent Icons", 26, GraphicsUnit.Pixel))
+        using (var mdl2 = new Font("Segoe MDL2 Assets", 26, GraphicsUnit.Pixel))
         {
+            // на Windows 10 шрифта Fluent нет — System.Drawing молча подставляет обычный шрифт без значков; в MDL2 та же нота
+            var font = fluent.Name == "Segoe Fluent Icons" ? fluent : mdl2;
             g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
             var size = g.MeasureString("", font);
             g.DrawString("", font, light ? Brushes.Black : Brushes.White,
@@ -75,8 +78,8 @@ static class Tray
         return result;
     }
 
-    // Светлая ли панель задач (настройка Windows)
-    static bool TaskbarLight() =>
+    // Светлая ли панель задач (настройка Windows) — общая для значка и виджета в панели задач
+    public static bool TaskbarLight() =>
         Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
                           "SystemUsesLightTheme", 0) is int v && v == 1;
 }

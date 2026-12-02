@@ -29,7 +29,7 @@ static class Cache
         Write("tracks-" + playlistId, tracks);
     }
 
-    // Плейлисты из аккаунта Google
+    // Плейлисты из аккаунта YouTube Music
     public static List<Playlist>? Playlists() => Read<List<Playlist>>("playlists");
     public static void SavePlaylists(List<Playlist> list) => Write("playlists", list);
 

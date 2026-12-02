@@ -21,16 +21,16 @@
         </Storyboard>
     </Window.Resources>
 
-    <Grid>
     <!-- Раскладка и размеры как во FluentFlyout: обложка 82×82, справа текст и кнопки, снизу перемотка -->
-    <Grid x:Name="FullLayout">
+    <Grid Background="{DynamicResource Base}">
         <!-- Размер из настроек (компактный / обычный / крупный) -->
         <Grid.LayoutTransform>
             <ScaleTransform x:Name="Zoom"/>
         </Grid.LayoutTransform>
 
         <!-- Фон из обложки, как во FluentFlyout (стиль выбирается в настройках). Размытие считаем один раз
-             на обложку (BitmapCache), а не на каждом кадре анимаций. Поверх него — обычное затемнение Tint, чтобы текст читался -->
+             на обложку (BitmapCache), а не на каждом кадре анимаций. Под ним — подложка Base (только «без эффекта»),
+             поверх — прозрачное затемнение Dim, чтобы текст читался -->
         <Grid x:Name="BgLayer" ClipToBounds="True" IsHitTestVisible="False" CacheMode="BitmapCache" Visibility="Collapsed">
             <Image x:Name="BgArt" RenderTransformOrigin="0.5,0.5">
                 <Image.RenderTransform>
@@ -43,7 +43,7 @@
         </Grid>
 
         <!-- Пустая часть окна: клик — большое окно, перетаскивание — двигаем (к краю экрана — прячется в стену) -->
-        <Border Background="{DynamicResource Tint}" Padding="10,10,10,8" MouseLeftButtonDown="OnEmptyClick">
+        <Border Background="{DynamicResource Dim}" Padding="10,10,10,8" MouseLeftButtonDown="OnEmptyClick">
             <StackPanel>
                 <Grid>
                     <Grid.ColumnDefinitions>
@@ -52,8 +52,10 @@
                     </Grid.ColumnDefinitions>
 
                     <!-- Обложка: CoverNext проявляется поверх старой при смене трека -->
-                    <Border Height="82" CornerRadius="4" Background="{DynamicResource Card}" ClipToBounds="True">
+                    <Border Height="82" CornerRadius="4" Background="{DynamicResource Card}">
                         <Grid>
+                            <!-- ClipToBounds режет прямоугольником и не видит CornerRadius — скругляем обложку своей геометрией -->
+                            <Grid.Clip><RectangleGeometry Rect="0,0,82,82" RadiusX="4" RadiusY="4"/></Grid.Clip>
                             <TextBlock Text="&#xE8D6;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="32"
                                        Foreground="{DynamicResource Fg3}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             <Image x:Name="CoverImage" Stretch="UniformToFill"/>
@@ -80,19 +82,24 @@
                     <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
                         <!-- Название (бежит строкой, если не влезает) и исполнитель -->
                         <StackPanel x:Name="TextColumn">
-                            <StackPanel x:Name="TitleBox" Orientation="Horizontal" ClipToBounds="True">
+                            <!-- Grid, а не горизонтальная StackPanel: та растягивалась под длинное название, и бегущая строка не видела, что оно не влезает -->
+                            <Grid x:Name="TitleBox" ClipToBounds="True">
                                 <TextBlock x:Name="TitleText" Foreground="{DynamicResource Fg}" FontSize="14" FontWeight="SemiBold" TextOptions.TextHintingMode="Animated"/>
-                            </StackPanel>
+                            </Grid>
                             <TextBlock x:Name="ArtistText" Foreground="{DynamicResource Fg2}" FontSize="14" TextTrimming="CharacterEllipsis"/>
                         </StackPanel>
 
                         <!-- Кнопки: назад, играть, вперёд, повтор, перемешать -->
                         <StackPanel Orientation="Horizontal" Margin="0,8,0,0" Height="35">
-                            <Button Style="{StaticResource IconButton}" Width="28" Height="28" FontSize="14" Content="&#xE892;" Click="OnPrev" ToolTip="{DynamicResource L.Previous}"/>
+                            <!-- Вид кнопок (акцент / минимальный / мягкий / контур) ставит StyleButton по настройке -->
+                            <Button x:Name="PrevButton" Style="{StaticResource IconButton}" Width="28" Height="28" FontSize="14" Content="&#xE892;" Click="OnPrev" ToolTip="{DynamicResource L.Previous}"/>
                             <Button x:Name="PlayButton" Style="{StaticResource AccentButton}" Width="32" Height="32" FontSize="14" Margin="8,0,0,0" Content="&#xE768;" Click="OnPlay"/>
-                            <Button Style="{StaticResource IconButton}" Width="28" Height="28" FontSize="14" Margin="8,0,0,0" Content="&#xE893;" Click="OnNext" ToolTip="{DynamicResource L.Next}"/>
-                            <Button x:Name="RepeatButton" Style="{StaticResource IconButton}" Width="28" Height="28" FontSize="14" Margin="8,0,0,0" Content="&#xE8EE;" Click="OnRepeat" ToolTip="{DynamicResource L.Repeat}"/>
-                            <Button x:Name="ShuffleButton" Style="{StaticResource IconButton}" Width="28" Height="28" FontSize="14" Margin="8,0,0,0" Content="&#xE8B1;" Click="OnShuffle" ToolTip="{DynamicResource L.Shuffle}"/>
+                            <Button x:Name="NextButton" Style="{StaticResource IconButton}" Width="28" Height="28" FontSize="14" Margin="8,0,0,0" Content="&#xE893;" Click="OnNext" ToolTip="{DynamicResource L.Next}"/>
+                            <!-- Подсказка видна и на бледной (выключенной) кнопке — объясняет, что плеер так не умеет -->
+                            <Button x:Name="RepeatButton" Style="{StaticResource IconButton}" Width="28" Height="28" FontSize="14" Margin="8,0,0,0" Content="&#xE8EE;" Click="OnRepeat" ToolTip="{DynamicResource L.Repeat}"
+                                    ToolTipService.ShowOnDisabled="True"/>
+                            <Button x:Name="ShuffleButton" Style="{StaticResource IconButton}" Width="28" Height="28" FontSize="14" Margin="8,0,0,0" Content="&#xE8B1;" Click="OnShuffle" ToolTip="{DynamicResource L.Shuffle}"
+                                    ToolTipService.ShowOnDisabled="True"/>
                         </StackPanel>
                     </StackPanel>
                 </Grid>
@@ -118,6 +125,5 @@
                 Background="{DynamicResource Track}" IsHitTestVisible="False">
             <Border x:Name="Progress" HorizontalAlignment="Left" Width="0" CornerRadius="1" Background="{DynamicResource Accent}"/>
         </Border>
-    </Grid>
     </Grid>
 </Window>

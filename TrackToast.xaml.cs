@@ -42,8 +42,13 @@ public partial class TrackToast : Window
         };
         timer.Tick += (_, _) => Leave();
 
-        // обложка может прийти чуть позже названия — подменяем её, пока уведомление на экране
-        Action refresh = () => Dispatcher.Invoke(() => CoverImage.Source = Media.Cover);
+        // песня или обложка могли смениться, пока уведомление на экране — показываем то, что играет сейчас
+        Action refresh = () => Dispatcher.Invoke(() =>
+        {
+            TitleText.Text = Media.Title;
+            ArtistText.Text = Media.Artist;
+            CoverImage.Source = Media.Cover;
+        });
         Media.Changed += refresh;
         Closed += (_, _) => { timer.Stop(); Media.Changed -= refresh; };
     }

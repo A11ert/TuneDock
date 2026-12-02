@@ -15,7 +15,7 @@ static class Media
     // null — ничего не играет, "" — трек без названия. Текст на нужном языке подставляется при чтении
     static string? rawTitle;
     public static string Title => rawTitle == null ? Loc.T("NothingPlaying") : rawTitle == "" ? Loc.T("Untitled") : rawTitle;
-    public static bool HasPlayer => rawTitle != null;   // есть ли вообще плеер (сессия SMTC)
+    public static bool HasPlayer => rawTitle != null;   // есть ли плеер/песня (а не «ничего не играет»)
     public static string Artist { get; private set; } = "";
     public static BitmapImage? Cover { get; private set; }
     public static bool IsPlaying { get; private set; }
@@ -56,22 +56,28 @@ static class Media
         }
         // так и не дала доступ (например, Windows N без службы) — плеер просто покажет «ничего не играет»
         if (manager == null) return;
-        try { manager.CurrentSessionChanged += (_, _) => OnCurrentChanged(); }
+        try
+        {
+            manager.CurrentSessionChanged += (_, _) => OnCurrentChanged();
+            manager.SessionsChanged += (_, _) => OnCurrentChanged();   // плеер закрылся/открылся, а «главный» не сменился — иначе висел бы старый трек
+        }
         catch { }
         Attach();
     }
 
     static int switchId;   // номер последней смены плеера: старое отложенное решение не перебивает новое
 
-    // Windows сменила «главный» плеер. Между песнями встроенный YouTube Music на миг замолкает,
+    // Windows сменила «главный» плеер (или список плееров). Между песнями встроенный YouTube Music на миг замолкает,
     // и Windows успевает назвать главным другой плеер (например, видео на паузе в Edge) — экран моргал.
-    // Поэтому на плеер, который ничего не играет, переходим не сразу, а через 1,5 с, если он всё ещё главный
+    // Поэтому на плеер, который ничего не играет, переходим не сразу, а через 1,5 с, если он всё ещё главный.
+    // Так же ждём, если плееров не осталось вовсе: встроенный YouTube Music при смене песни на миг закрывает свою
+    // сессию и открывает новую — без ожидания на 0,2–1,3 с мелькало «ничего не играет»
     static void OnCurrentChanged()
     {
         var id = ++switchId;
         GlobalSystemMediaTransportControlsSession? next = null;
-        try { next = manager!.GetCurrentSession(); } catch { }
-        if (session != null && next != null && !IsPlayingNow(next))
+        try { next = Pick(); } catch { }   // тот же выбор, что сделает Attach
+        if (session != null && (next == null || !IsPlayingNow(next)))
         {
             _ = Task.Delay(1500).ContinueWith(_ => { if (id == switchId) Attach(); });
             return;
@@ -93,34 +99,41 @@ static class Media
         var all = manager.GetSessions();
         var playing = all.FirstOrDefault(IsPlayingNow);
         if (playing != null) return playing;
-        var shown = session?.SourceAppUserModelId;
+        var shown = Source;   // запомненное имя: старая сессия могла уже закрыться, и чтение из неё падает
         return all.FirstOrDefault(s => shown != null && s.SourceAppUserModelId == shown) ?? current;
     }
 
+    // Attach зовут из разных потоков (UI, события Windows, отложенная смена) — по одному, иначе подписка удваивается
+    static readonly object attachLock = new();
+
     static void Attach()
     {
-        if (session != null)
+        lock (attachLock)
         {
-            // старый плеер мог уже закрыться — тогда отписка падает, это не страшно
-            try
-            {
-                session.MediaPropertiesChanged -= OnMedia;
-                session.PlaybackInfoChanged -= OnPlayback;
-                session.TimelinePropertiesChanged -= OnTimeline;
-            }
-            catch { }
-        }
-        try
-        {
-            session = Pick();
             if (session != null)
             {
-                session.MediaPropertiesChanged += OnMedia;
-                session.PlaybackInfoChanged += OnPlayback;
-                session.TimelinePropertiesChanged += OnTimeline;
+                // старый плеер мог уже закрыться — тогда отписка падает, это не страшно
+                try
+                {
+                    session.MediaPropertiesChanged -= OnMedia;
+                    session.PlaybackInfoChanged -= OnPlayback;
+                    session.TimelinePropertiesChanged -= OnTimeline;
+                }
+                catch { }
             }
+            try
+            {
+                session = Pick();
+                if (session != null)
+                {
+                    session.MediaPropertiesChanged += OnMedia;
+                    session.PlaybackInfoChanged += OnPlayback;
+                    session.TimelinePropertiesChanged += OnTimeline;
+                }
+            }
+            catch { session = null; }   // служба Windows пропала посреди вызова — считаем, что ничего не играет
         }
-        catch { session = null; }   // служба Windows пропала посреди вызова — считаем, что ничего не играет
+        // вне замка: Refresh может сразу дёрнуть UI-поток (Dispatcher.Invoke), а Start зовёт Attach из UI-потока — была бы взаимная блокировка
         _ = Refresh();
     }
 
@@ -164,20 +177,21 @@ static class Media
                 }
                 else emptySince = null;
 
-                if (!hold) await UpdateTrack(props, media);
+                if (!hold) trackChanged = await UpdateTrack(props, media);   // UpdateTrack сам говорит, началась ли новая песня
 
                 var info = s.GetPlaybackInfo();
                 Source = s.SourceAppUserModelId;
                 IsEmbedded = Source.Contains("msedgewebview2") && PlayerWindow.IsRunning;
+                // Браузер (и наш встроенный YouTube Music) не сообщает Windows режим повтора —
+                // у встроенного берём его прямо со страницы, иначе кнопка всегда была бы серой.
+                // Читаем до IsPlaying: пока ждём страницу, полоска не должна считать время по старой позиции
+                Repeat = IsEmbedded && !info.Controls.IsRepeatEnabled
+                    ? await PlayerWindow.RepeatMode()
+                    : info.AutoRepeatMode ?? MediaPlaybackAutoRepeatMode.None;
                 IsPlaying = info.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
                 CanShuffle = info.Controls.IsShuffleEnabled;
                 CanRepeat = info.Controls.IsRepeatEnabled;
                 Shuffle = info.IsShuffleActive ?? false;
-                // Браузер (и наш встроенный YouTube Music) не сообщает Windows режим повтора —
-                // у встроенного берём его прямо со страницы, иначе кнопка всегда была бы серой
-                Repeat = IsEmbedded && !info.Controls.IsRepeatEnabled
-                    ? await PlayerWindow.RepeatMode()
-                    : info.AutoRepeatMode ?? MediaPlaybackAutoRepeatMode.None;
 
                 var time = s.GetTimelineProperties();
                 Duration = time.EndTime - time.StartTime;
@@ -189,17 +203,16 @@ static class Media
         }
         catch { }   // плеер закрылся посреди запроса — просто ждём следующего события
         finally { gate.Release(); }
-        if (trackChangedFlag) { trackChanged = true; trackChangedFlag = false; }
         // события — уже после Release: обработчики ждут UI-поток (Dispatcher.Invoke)
         if (trackChanged) TrackChanged?.Invoke();
         Changed?.Invoke();
     }
 
     static DateTime? emptySince;      // с какого момента плеер присылает «пустую» песню
-    static bool trackChangedFlag;     // UpdateTrack заметил новую песню — сообщим после Release
 
-    // Название, исполнитель и обложка (вызывается из Refresh, внутри gate)
-    static async Task UpdateTrack(GlobalSystemMediaTransportControlsSessionMediaProperties props, bool media)
+    // Название, исполнитель и обложка (вызывается из Refresh, внутри gate).
+    // Возвращает true, если началась другая песня — Refresh сообщит о ней после Release
+    static async Task<bool> UpdateTrack(GlobalSystemMediaTransportControlsSessionMediaProperties props, bool media)
     {
         rawTitle = props.Title ?? "";
         Artist = props.Artist;
@@ -207,11 +220,11 @@ static class Media
         // Новая песня: запоминаем старую обложку — браузер присылает новую на пару секунд позже
         var track = rawTitle + "|" + Artist;   // сравниваем без перевода, иначе смена языка = «новая песня»
         var newTrack = track != lastTrack;
+        var changed = newTrack && lastTrack != "";   // самая первая песня — не «смена»; сообщим в конце, когда обложка уже загрузится
         if (newTrack)
         {
             staleBytes = coverBytes;
             staleUntil = DateTime.Now.AddSeconds(5);
-            trackChangedFlag = lastTrack != "";   // сообщим о новой песне в конце, когда обложка уже загрузится
             lastTrack = track;
         }
 
@@ -223,13 +236,11 @@ static class Media
             // обложка не прочиталась — остальное (пауза, время) всё равно обновляем; у той же песни старую обложку оставляем
             catch { if (newTrack) { Cover = null; coverBytes = Array.Empty<byte>(); } }
         }
+        return changed;
     }
 
     // Какая программа играет (как её называет Windows: "Spotify.exe", "MSEdge", "Chrome"...) — для громкости только музыки
     public static string? Source { get; private set; }
-
-    // Есть ли сейчас вообще песня (а не «ничего не играет»)
-    public static bool HasTrack => rawTitle != null;
 
     static byte[] coverBytes = Array.Empty<byte>(), staleBytes = Array.Empty<byte>();
     static DateTime staleUntil;

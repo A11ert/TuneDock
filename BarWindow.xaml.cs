@@ -4,7 +4,6 @@ using System.Windows.Automation;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
-using Microsoft.Win32;
 
 namespace TuneDock;
 
@@ -20,18 +19,26 @@ public partial class BarWindow : Window
     public event Action<Point>? PulledOut;     // вытащили вверх из панели — снова обычный плеер
     public event Action? Moved;                // передвинули вдоль панели
 
-    public double CustomLeft = -1;             // «где отпустил» (если выбрано в настройках)
+    public double CustomLeft = -1;             // «где отпустил» (перетащили виджет — эта настройка выбирается сама)
     public bool Dragging;                      // виджет сейчас тащат мышью
     string? shownTitle;
+    DateTime titleAt;                          // когда началась показанная песня — прошлый фон держим не дольше 6 с
 
     public BarWindow()
     {
         InitializeComponent();
         SourceInitialized += (_, _) => Glass.NoActivate(this);   // клик не отбирает фокус
         // Скруглённые углы по текущему размеру (виджет становится уже, если на панели мало места)
-        SizeChanged += (_, _) => Root.Clip = new RectangleGeometry(new System.Windows.Rect(0, 0, ActualWidth, ActualHeight), 6, 6);
-        // спрятали — бегущая строка останавливается, показали — запускается снова
-        IsVisibleChanged += (_, _) => Anim.Marquee(TitleText, TitleBox);
+        SizeChanged += (_, e) =>
+        {
+            Root.Clip = new RectangleGeometry(new System.Windows.Rect(0, 0, ActualWidth, ActualHeight), 6, 6);
+            if (e.WidthChanged) Anim.Marquee(TitleText, TitleBox);   // виджет стал уже/шире — бегущую строку пересчитываем под новое место
+        };
+        IsVisibleChanged += (_, _) =>
+        {
+            Anim.Marquee(TitleText, TitleBox);   // спрятали — бегущая строка стоит, показали — снова бежит
+            if (IsVisible && !Dragging) Place(); // снова показали — сразу спрашиваем, где значки (пока прятались, спрашивали реже)
+        };
         ApplyTaskbarColors();
         Theme.Changed += ApplyTaskbarColors;
         Closed += (_, _) => Theme.Changed -= ApplyTaskbarColors;
@@ -47,8 +54,7 @@ public partial class BarWindow : Window
     // Цвет текста — под тему самой панели задач (она бывает тёмной при светлых окнах)
     void ApplyTaskbarColors()
     {
-        var light = Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
-                                      "SystemUsesLightTheme", 0) is int v && v == 1;
+        var light = Tray.TaskbarLight();
         if (light == shownLight) return;   // тема панели задач не менялась — кисти те же, окно не перерисовываем
         shownLight = light;
         Resources["Fg"] = new SolidColorBrush(light ? Colors.Black : Colors.White);
@@ -59,20 +65,24 @@ public partial class BarWindow : Window
     public void ShowTrack()
     {
         var s = Settings.Current;
+        // Новая песня: запоминаем, когда началась (до проверки фона ниже); бегущая строка всё равно стартует после TitleText.Text
+        if (shownTitle != Media.Title) { shownTitle = Media.Title; titleAt = DateTime.Now; Anim.Marquee(TitleText, TitleBox); }
         TitleText.Text = Media.Title;
         ArtistText.Text = Media.Artist;
         Cover.Source = Media.Cover;
-        BgArt.Source = s.TaskbarBlur ? Media.Cover : null;
+        if (!s.TaskbarBlur) BgArt.Source = null;
+        // обложка ещё не пришла — держим прошлый фон, но не дольше 6 с, как в мини-плеере (у песни может и не быть обложки)
+        else if (Media.Cover != null || !Media.HasPlayer || DateTime.Now - titleAt > TimeSpan.FromSeconds(6)) BgArt.Source = Media.Cover;
         PlayButton.Content = Media.IsPlaying ? "" : "";
         PlayButton.ToolTip = Loc.T(Media.IsPlaying ? "Pause" : "Play");   // подсказка как в мини-плеере
         Controls.Visibility = s.TaskbarControls ? Visibility.Visible : Visibility.Collapsed;
-        if (shownTitle != Media.Title) { shownTitle = Media.Title; Anim.Marquee(TitleText, TitleBox); }
     }
 
     // Настройки поменялись (бегущая строка, скорость, кнопки) — перезапускаем бегущую строку
     public void Remarquee() => Anim.Marquee(TitleText, TitleBox);
 
-    const double FullWidth = 290, MinWidth_ = 200, Gap = 8;
+    public const double FullWidth = 290;   // полная ширина виджета (её же берёт мини-плеер, когда его бросают на панель)
+    const double MinWidth_ = 200, Gap = 8;
 
     // Встаём в панель задач: слева / по центру / у часов / где отпустили —
     // но только на свободное место, не поверх значков программ, «Пуска», поиска и погоды
@@ -81,8 +91,11 @@ public partial class BarWindow : Window
         var a = SystemParameters.WorkArea;
         var screenW = SystemParameters.PrimaryScreenWidth;
         var barH = SystemParameters.PrimaryScreenHeight - a.Bottom;
+        Height = Math.Clamp(barH, 0, 40);   // тонкая панель задач (Windows 10, мелкие значки) — виджет не вылезает за неё
         Top = a.Bottom + (barH - Height) / 2;
-        RefreshBusy();   // в фоне уточняем, где сейчас стоят значки (их могли закрепить/открыть)
+        // в фоне уточняем, где сейчас стоят значки (их могли закрепить/открыть). И когда спрятан (игра, трей) —
+        // реже (раз в 5 с, см. Tick мини-плеера): иначе после игры виджет встал бы поверх её нового значка и потом прыгнул
+        RefreshBusy();
 
         var tray = TrayLeft();
         var zones = FreeZones(tray);
@@ -137,18 +150,18 @@ public partial class BarWindow : Window
     // Спрашиваем в фоне и не чаще раза в 1,5 с: это медленнее, чем просто посчитать
     static List<(double L, double R)>? busy;
     static DateTime busyAt;
-    static bool busyLoading;
+    static Task? asking;   // прошлый запрос к Windows ещё идёт
 
     void RefreshBusy()
     {
-        if (busyLoading || DateTime.Now - busyAt < TimeSpan.FromSeconds(1.5)) return;
-        busyLoading = true;
+        // прошлый запрос висит (Проводник завис) — новый не запускаем, иначе зависшие потоки копятся
+        if (asking is { IsCompleted: false } || DateTime.Now - busyAt < TimeSpan.FromSeconds(1.5)) return;
         var scale = PresentationSource.FromVisual(this)?.CompositionTarget.TransformToDevice.M11 ?? 1;
         var ask = Task.Run(() => ReadBusy(scale));
+        asking = ask;
         // Windows не ответила за 2 с — не ждём, попробуем в следующий раз
         Task.WhenAny(ask, Task.Delay(2000)).ContinueWith(done => Dispatcher.BeginInvoke(() =>
         {
-            busyLoading = false;
             busyAt = DateTime.Now;
             if (done.Result != ask || ask.Result == null) return;
             var changed = busy == null || !busy.SequenceEqual(ask.Result);
@@ -157,13 +170,15 @@ public partial class BarWindow : Window
         }));
     }
 
+    // Полоса значков панели задач. Пока Проводник жив, она та же — ищем её один раз, а не обходим всю панель каждые 1,5 с
+    static AutomationElement? frame;
+
     // Кнопки на панели задач: «Пуск», поиск, погода, значки программ. Их места — то, что занято
     static List<(double L, double R)>? ReadBusy(double scale)
     {
         try
         {
-            var taskbar = AutomationElement.FromHandle(FindWindow("Shell_TrayWnd", null));
-            var frame = taskbar.FindFirst(TreeScope.Descendants,
+            frame ??= AutomationElement.FromHandle(FindWindow("Shell_TrayWnd", null)).FindFirst(TreeScope.Descendants,
                 new PropertyCondition(AutomationElement.ClassNameProperty, "Taskbar.TaskbarFrameAutomationPeer"));
             if (frame == null) return null;
             var list = new List<(double, double)>();
@@ -172,9 +187,10 @@ public partial class BarWindow : Window
                 var r = button.Current.BoundingRectangle;
                 if (!r.IsEmpty && r.Width > 0) list.Add((r.Left / scale, r.Right / scale));
             }
+            if (list.Count == 0) { frame = null; return null; }   // «Пуск» есть всегда: пусто — полоса устарела (Проводник перезапустился), ищем заново
             return list;
         }
-        catch { return null; }   // Windows не ответила или панель другая (Windows 10) — работаем по-старому
+        catch { frame = null; return null; }   // Windows не ответила, Проводник перезапустился или панель другая (Windows 10) — работаем по-старому
     }
 
     // Где начинаются значки у часов. Не нашли — считаем, что они занимают ~290 пикселей справа
@@ -202,7 +218,7 @@ public partial class BarWindow : Window
             PulledOut?.Invoke(new Point(Left, Top));   // вытащили вверх
             return;
         }
-        CustomLeft = Left;                             // передвинули вдоль панели
+        CustomLeft = Math.Max(0, Left);   // передвинули вдоль панели; за левым краем — значит «в самом начале», а не «не задано» (-1)
         Moved?.Invoke();
         Place();
     }
