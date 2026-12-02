@@ -37,7 +37,7 @@ public partial class TrackToast : Window
         ContentRendered += (_, _) =>
         {
             if (leaving) return;   // уже уезжаем — не перебиваем анимацию ухода, иначе окно не закроется
-            Anim.To(this, TopProperty, top, 260);
+            Anim.SlideWindow(this, top, 260);
             Anim.To(Body, OpacityProperty, 1, 200);
         };
         timer.Tick += (_, _) => Leave();
@@ -64,8 +64,10 @@ public partial class TrackToast : Window
         leaving = true;
         timer.Stop();
         if (current == this) current = null;   // следующая песня покажет новое уведомление
-        Anim.To(Body, OpacityProperty, 0, 160);
-        Anim.To(this, TopProperty, top + slide, 200, done: Close);
+        // Стекло окна (Mica/Acrylic) прозрачным не становится: если гасить только текст, пустая плитка доезжала
+        // и пропадала рывком. Поэтому уезжаем целиком за край экрана, с разгоном — как уведомления Windows
+        var away = slide > 0 ? SystemParameters.PrimaryScreenHeight + 8 : -Height - 8;
+        Anim.SlideWindow(this, away, 320, accelerate: true, done: Close);
     }
 
     public static void Pop()

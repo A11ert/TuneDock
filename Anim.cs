@@ -51,6 +51,34 @@ static class Anim
         ((IAnimatable)obj).BeginAnimation(prop, anim);
     }
 
+    // Плавно двигаем окно по вертикали. Обычная анимация WPF для Window.Top шла рывками: окно проскакивало весь путь
+    // за 4–5 кадров и потом стояло. Здесь положение считаем перед каждым кадром экрана (Rendering) по настоящему времени.
+    // accelerate — разгон (уезжаем), иначе торможение в конце (приезжаем)
+    static readonly ConditionalWeakTable<Window, EventHandler> slides = new();
+
+    public static void SlideWindow(Window w, double toTop, int ms, bool accelerate = false, Action? done = null)
+    {
+        if (slides.TryGetValue(w, out var old)) { CompositionTarget.Rendering -= old; slides.Remove(w); }   // прошлое движение этого окна отменяем
+        if (Speed == 0) { w.Top = toTop; done?.Invoke(); return; }   // анимации выключены — сразу на место
+
+        var from = w.Top;
+        var total = ms * Speed;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        EventHandler tick = null!;
+        tick = (_, _) =>
+        {
+            var t = Math.Min(1, clock.Elapsed.TotalMilliseconds / total);
+            var k = accelerate ? t * t * t : 1 - Math.Pow(1 - t, 3);   // кубическая кривая, как у остальных анимаций
+            w.Top = from + (toTop - from) * k;
+            if (t < 1) return;
+            CompositionTarget.Rendering -= tick;
+            slides.Remove(w);
+            done?.Invoke();
+        };
+        slides.AddOrUpdate(w, tick);
+        CompositionTarget.Rendering += tick;
+    }
+
     // Сдвиг элемента (не окна) — через TranslateTransform
     public static TranslateTransform Shift(UIElement el)
     {
