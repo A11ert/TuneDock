@@ -62,18 +62,21 @@ static class Anim
     public static void SlideWindow(Window w, DependencyProperty prop, double to, int ms, bool accelerate = false, Action? done = null)
     {
         StopSlide(w, prop);
-        if (Speed == 0) { w.SetValue(prop, to); done?.Invoke(); return; }   // анимации выключены — сразу на место
+        if (Speed == 0 || Math.Abs((double)w.GetValue(prop) - to) < 0.5) { w.SetValue(prop, to); done?.Invoke(); return; }   // анимации выключены или окно уже на месте — сразу (иначе 0,2 с кадры рисуются впустую)
 
         var from = (double)w.GetValue(prop);
         var total = ms * Speed;
         var clock = System.Diagnostics.Stopwatch.StartNew();
+        var finished = false;   // вложенный Rendering (из SetWindowPos у CollapseWindow) мог уже завершить этот шаг — второй раз done не зовём
         EventHandler tick = null!;
         tick = (_, _) =>
         {
+            if (finished) return;
             var t = Math.Min(1, clock.Elapsed.TotalMilliseconds / total);
             var k = accelerate ? t * t * t : 1 - Math.Pow(1 - t, 3);   // кубическая кривая, как у остальных анимаций
             w.SetValue(prop, from + (to - from) * k);
             if (t < 1) return;
+            finished = true;
             StopSlide(w, prop);
             done?.Invoke();
         };
@@ -117,18 +120,19 @@ static class Anim
         w.SizeToContent = SizeToContent.Manual;   // дальше высоту задаём мы, а не содержимое
         var total = ms * Speed;
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        var busy = false;
+        var busy = false; var finished = false;
         EventHandler tick = null!;
         tick = (_, _) =>
         {
             // Смена высоты сразу перерисовывает окно, и Rendering приходит снова — изнутри SetWindowPos.
-            // Такой вложенный вызов пропускаем, иначе вызовы шли цепочкой и done срабатывал дважды
-            if (busy) return;
+            // Такой вложенный вызов пропускаем, иначе вызовы шли цепочкой. А вложенный проход от чужого сворачивания
+            // (два окна сворачиваются сразу) мог уже сделать наш последний шаг — тогда finished, и done второй раз не зовём
+            if (busy || finished) return;
             if (!IsWindow(hwnd)) { CompositionTarget.Rendering -= tick; return; }   // окно уже уничтожено — нечего сворачивать
             var t = Math.Min(1, clock.Elapsed.TotalMilliseconds / total);
             var k = accelerate ? t * t * t : 1 - Math.Pow(1 - t, 3);
             var h = Math.Max(1, (int)Math.Round((r.Bottom - r.Top) * (1 - k)));
-            if (t >= 1) CompositionTarget.Rendering -= tick;   // последний шаг — отписываемся заранее, done будет ровно один раз
+            if (t >= 1) { finished = true; CompositionTarget.Rendering -= tick; }   // последний шаг — отписываемся заранее; finished — на случай, если этот же шаг снова вызовет Rendering чужого SetWindowPos
             const uint NoZOrder = 0x0004, NoActivate = 0x0010;
             busy = true;
             try { SetWindowPos(hwnd, IntPtr.Zero, r.Left, keepBottom ? r.Bottom - h : r.Top, r.Right - r.Left, h, NoZOrder | NoActivate); }
@@ -187,13 +191,26 @@ static class Anim
         });
     }
 
+    // Текущий шаг бегущей строки у каждого названия. BeginAnimation(null) только отцепляет анимацию от свойства, а её часы
+    // тикают дальше и гоняют перерисовку с частотой экрана, пока их не соберёт сборщик мусора. Поэтому шаг храним и останавливаем сами;
+    // старая цепочка шагов, увидев, что её остановили или перезапустили, дальше не идёт
+    static readonly ConditionalWeakTable<TranslateTransform, AnimationClock> marquees = new();
+
+    // Остановить бегущую строку (пауза, окно спрятано или в стене). Сначала забываем шаг — тогда его Completed не продолжит цепочку
+    public static void StopMarquee(TextBlock text)
+    {
+        var t = Shift(text);
+        if (marquees.TryGetValue(t, out var c)) { marquees.Remove(t); c.Controller?.Stop(); }
+        t.ApplyAnimationClock(TranslateTransform.XProperty, null);   // сразу, без кадра со старым сдвигом
+    }
+
     // Бегущая строка: если название не влезает — медленно прокручиваем его туда и обратно
     public static void Marquee(TextBlock text, FrameworkElement box)
     {
         text.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
         {
+            StopMarquee(text);
             var t = Shift(text);
-            t.BeginAnimation(TranslateTransform.XProperty, null);
             t.X = 0;
             text.TextTrimming = TextTrimming.None;   // меряем название целиком, без «…»
             text.Margin = new Thickness(0);          // и без отступа от прошлой прокрутки (он ниже)
@@ -211,13 +228,20 @@ static class Anim
             text.Margin = new Thickness(0, 0, -extra, 0);
             var pause = TimeSpan.FromSeconds(2);
             var run = TimeSpan.FromSeconds(extra / 30);   // 30 пикселей в секунду
-            var anim = new DoubleAnimationUsingKeyFrames { RepeatBehavior = RepeatBehavior.Forever };
-            // Частоту кадров не снижаем: при 30 кадрах строка и остальные анимации окна шли рывками
-            anim.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromTimeSpan(pause)));
-            anim.KeyFrames.Add(new LinearDoubleKeyFrame(-extra, KeyTime.FromTimeSpan(pause + run)));
-            anim.KeyFrames.Add(new LinearDoubleKeyFrame(-extra, KeyTime.FromTimeSpan(pause + run + pause)));
-            anim.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromTimeSpan(pause + run + pause + TimeSpan.FromMilliseconds(400))));
-            t.BeginAnimation(TranslateTransform.XProperty, anim);
+            // Строка едет отдельными шагами, а стоит, пока шаг ждёт своего BeginTime: так в 2-секундных паузах WPF не рисует кадры зря
+            // (вечная анимация с ключевыми кадрами тикала и пока текст стоял). Частоту кадров при движении не снижаем: при 30 кадрах были рывки
+            void Leg(double to, TimeSpan time)
+            {
+                var clock = new DoubleAnimation(to, time) { BeginTime = pause }.CreateClock();
+                clock.Completed += (_, _) =>
+                {
+                    if (marquees.TryGetValue(t, out var cur) && cur == clock)   // строку не остановили и не перезапустили
+                        Leg(to == 0 ? -extra : 0, to == 0 ? run : TimeSpan.FromMilliseconds(400));
+                };
+                marquees.AddOrUpdate(t, clock);
+                t.ApplyAnimationClock(TranslateTransform.XProperty, clock);   // SnapshotAndReplace: шаг стартует с того места, где встал прошлый
+            }
+            Leg(-extra, run);
         });
     }
 }

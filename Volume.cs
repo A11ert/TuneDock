@@ -125,11 +125,13 @@ static class Volume
 
     // Путь к exe процесса. Ползунок обновляется 2 раза в секунду, поэтому пути запоминаем
     // (Process.ProcessName каждый раз перебирает все процессы системы — это дорого); раз в минуту забываем,
-    // чтобы номер закрытого процесса, доставшийся новому, не путал программы
+    // чтобы номер закрытого процесса, доставшийся новому, не путал программы.
+    // Только из UI-потока: память путей — обычный Dictionary (Fullscreen.IsActive из MiniWindow.Tick и громкость
+    // из LibraryWindow оба работают в UI-потоке)
     static readonly Dictionary<int, string> paths = new();
     static DateTime pathsSince = Clock.Now;
 
-    static string ExePath(int pid)
+    internal static string ExePath(int pid)
     {
         if (Clock.Now - pathsSince > TimeSpan.FromMinutes(1)) { paths.Clear(); pathsSince = Clock.Now; }
         if (paths.TryGetValue(pid, out var known)) return known;

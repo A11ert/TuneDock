@@ -16,8 +16,8 @@ static class Theme
     {
         Apply();
         // Поменяли тему или прозрачность в Windows или наши настройки — перекрашиваемся сразу
-        ui.ColorValuesChanged += (_, _) => Application.Current.Dispatcher.Invoke(Refresh);
-        try { ui.AdvancedEffectsEnabledChanged += (_, _) => Application.Current.Dispatcher.Invoke(Refresh); }
+        ui.ColorValuesChanged += (_, _) => Application.Current?.Dispatcher.BeginInvoke(Refresh);
+        try { ui.AdvancedEffectsEnabledChanged += (_, _) => Application.Current?.Dispatcher.BeginInvoke(Refresh); }
         catch { }   // очень старая Windows без этого события — проверим прозрачность при следующей смене темы
         Settings.Changed += Refresh;
     }

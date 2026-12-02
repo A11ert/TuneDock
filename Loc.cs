@@ -142,16 +142,21 @@ static class Loc
     }
 
     // Кладём все тексты в ресурсы приложения — окна берут их через DynamicResource и обновляются сами
-    static bool? applied;   // язык, тексты которого уже лежат в ресурсах (null — ещё ни разу)
+    static bool? applied;                 // язык, тексты которого уже лежат в ресурсах (null — ещё ни разу)
+    static ResourceDictionary? shown;     // словарь с этими текстами в Application.Resources.MergedDictionaries
 
     public static void Apply()
     {
         // Settings.Changed приходит на любую настройку (например, ползунок оттенка) —
-        // если язык не менялся, ~100 ресурсов не трогаем, иначе окна зря перерисовываются
+        // если язык не менялся, ничего не трогаем, иначе окна зря перерисовываются
         if (applied == English) return;
         applied = English;
-        foreach (var (key, t) in texts)
-            Application.Current.Resources["L." + key] = English ? t.En : t.Ru;
+        // Одним словарём: каждая запись прямо в Application.Resources — отдельный обход всех окон, замена словаря — один
+        var d = new ResourceDictionary();
+        foreach (var (key, t) in texts) d["L." + key] = English ? t.En : t.Ru;
+        var merged = Application.Current.Resources.MergedDictionaries;
+        if (shown == null) merged.Add(d); else merged[merged.IndexOf(shown)] = d;
+        shown = d;
     }
 
     public static void Start()

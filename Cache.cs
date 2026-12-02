@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text;
 using System.Text.Json;
 
 namespace TuneDock;
@@ -43,17 +44,21 @@ static class Cache
         catch { return default; }   // файла нет или он битый — просто загрузим заново
     }
 
-    // не смогли записать — ничего страшного, в следующий раз загрузим из сети
-    static void Write<T>(string name, T value) => SafeWrite(Path.Combine(Dir, name + ".json"), JsonSerializer.Serialize(value));
+    // не смогли записать — ничего страшного, в следующий раз загрузим из сети.
+    // До диска не доводим: битый файл Read считает отсутствующим и загрузит заново, а доведение — до десятков мс
+    // в UI-потоке на каждый плейлист (на медленном диске дёргались строки, которые как раз появляются)
+    static void Write<T>(string name, T value) => SafeWrite(Path.Combine(Dir, name + ".json"), JsonSerializer.Serialize(value), durable: false);
 
     // Пишем сначала во временный файл, потом подменяем: если программа упадёт посреди записи, старый файл останется целым.
     // Файл занят (антивирус, OneDrive) — не падаем, программа работает дальше
-    public static void SafeWrite(string path, string text)
+    public static void SafeWrite(string path, string text, bool durable = true)
     {
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path + ".tmp", text);
+            // Сначала доводим данные до диска, потом подменяем: при выключении питания/синем экране сразу после записи
+            // NTFS может сохранить переименование, но не содержимое — остался бы пустой файл из нулей (настройки сбросились бы)
+            using (var f = File.Create(path + ".tmp")) { f.Write(Encoding.UTF8.GetBytes(text)); f.Flush(durable); }
             File.Move(path + ".tmp", path, true);
         }
         catch { }

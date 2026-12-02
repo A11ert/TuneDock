@@ -1,5 +1,7 @@
 using System.IO;
 using System.Text.Json;
+using System.Windows;
+using System.Windows.Threading;
 
 namespace TuneDock;
 
@@ -62,9 +64,31 @@ static class Settings
     static AppSettings Load()
     {
         try { return JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(File_)) ?? new(); }
+        catch (JsonException e) { App.Log(e); return new(); }   // файл испорчен (например, питание пропало сразу после записи) — сброс должен быть виден в error.log
         catch { return new(); }   // первый запуск — всё по умолчанию
     }
 
+    // Ползунок оттенка зовёт Set на каждом шаге (до 80 раз за одно движение), а запись с доведением до диска на медленном
+    // диске — десятки мс в UI-потоке: ползунок и анимации дёргались. Поэтому пишем, когда настройки 0,4 с не менялись,
+    // а при выходе — сразу, если что-то ещё не записано
+    static DispatcherTimer? saveLater;
+
+    static void Save()
+    {
+        if (saveLater == null)
+        {
+            saveLater = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+            saveLater.Tick += (_, _) => SaveNow();
+            Application.Current.Exit += (_, _) => { if (saveLater.IsEnabled) SaveNow(); };
+        }
+        saveLater.Stop();   // ещё двигают — откладываем
+        saveLater.Start();
+    }
+
     // Не смогли записать (файл занят, диск полон) — настройка всё равно действует до перезапуска
-    static void Save() => Cache.SafeWrite(File_, JsonSerializer.Serialize(Current));
+    static void SaveNow()
+    {
+        saveLater!.Stop();
+        Cache.SafeWrite(File_, JsonSerializer.Serialize(Current));
+    }
 }

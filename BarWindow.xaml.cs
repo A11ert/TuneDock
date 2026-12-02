@@ -21,7 +21,7 @@ public partial class BarWindow : Window
 
     public double CustomLeft = -1;             // «где отпустил» (перетащили виджет — эта настройка выбирается сама)
     public bool Dragging;                      // виджет сейчас тащат мышью
-    string? shownTitle;
+    string? shownTrack;                        // «название|исполнитель» показанной песни — как в мини-плеере
     DateTime titleAt;                          // когда началась показанная песня — прошлый фон держим не дольше 6 с
 
     public BarWindow()
@@ -54,7 +54,7 @@ public partial class BarWindow : Window
         // Проводник поднимает панель ещё раз-другой уже после этого сообщения (запись показала 40–60 мс под панелью),
         // поэтому следующие 0,25 с поднимаемся на каждом кадре экрана
         onForeground = (_, _, _, _, _, _, _) => RaiseSoon();
-        hook = SetWinEventHook(ForegroundEvent, ForegroundEvent, IntPtr.Zero, onForeground, 0, 0, OutOfContext | SkipOwnProcess);
+        hook = SetWinEventHook(ForegroundEvent, ForegroundEvent, IntPtr.Zero, onForeground, 0, 0, OutOfContext);
         Closed += (_, _) => { if (hook != IntPtr.Zero) UnhookWinEvent(hook); CompositionTarget.Rendering -= RaiseEveryFrame; };
     }
 
@@ -62,7 +62,7 @@ public partial class BarWindow : Window
     [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr module, WinEventProc proc, uint pid, uint tid, uint flags);
     [DllImport("user32.dll")] static extern bool UnhookWinEvent(IntPtr hook);
     const uint ForegroundEvent = 0x0003;                       // EVENT_SYSTEM_FOREGROUND — сменилось активное окно
-    const uint OutOfContext = 0x0000, SkipOwnProcess = 0x0002;  // сообщения приходят в наш UI-поток; свои окна не считаем
+    const uint OutOfContext = 0x0000;   // сообщения приходят в наш UI-поток; свои окна (плейлисты, настройки) тоже считаем — после них Проводник так же поднимает панель
     readonly WinEventProc onForeground;   // держим ссылку: иначе сборщик мусора удалит делегат, и Windows вызовет пустоту
     readonly IntPtr hook;
     DateTime raiseUntil;                  // до какого времени поднимаемся на каждом кадре
@@ -101,7 +101,9 @@ public partial class BarWindow : Window
     {
         var s = Settings.Current;
         // Новая песня: запоминаем, когда началась (до проверки фона ниже); бегущая строка всё равно стартует после TitleText.Text
-        if (shownTitle != Media.Title) { shownTitle = Media.Title; titleAt = Clock.Now; Anim.Marquee(TitleText, TitleBox); }
+        // Сравниваем с исполнителем: у двух песен подряд название бывает одно («Intro», кавер) — иначе фон моргал бы пустым
+        var track = Media.Title + "|" + Media.Artist;
+        if (shownTrack != track) { shownTrack = track; titleAt = Clock.Now; Anim.Marquee(TitleText, TitleBox); }
         TitleText.Text = Media.Title;
         ArtistText.Text = Media.Artist;
         Cover.Source = Media.Cover;
@@ -138,6 +140,10 @@ public partial class BarWindow : Window
 
         var tray = TrayLeft();
         var zones = FreeZones(tray);
+        // щели уже 80 — не место, если есть щель пошире: виджет стал бы полоской (у часов чаще всего узкая щель справа).
+        // Узкие все (много значков на маленьком экране) — встаём в узкую: лучше полоска, чем поверх значков, по которым кликают
+        var wide = zones.Where(z => z.End - z.Start >= 80).ToList();
+        if (wide.Count > 0) zones = wide;
         var pos = Settings.Current.TaskbarPosition;
         double want = pos switch
         {
@@ -147,11 +153,14 @@ public partial class BarWindow : Window
             _ => tray - FullWidth - 6                 // у часов
         };
 
-        // Свободного места не знаем (Windows не ответила) — ставим как раньше
+        // Значков не знаем (Windows 10, StartAllBack) или свободного места нет совсем — свободно наверняка только у часов:
+        // слева «Пуск» и поиск, по центру значки программ. Сами перетащили — ставим туда.
+        // Windows ещё ни разу не ответила (только запустились) — ставим, куда выбрали: иначе виджет появлялся у часов и через миг прыгал
         if (zones.Count == 0)
         {
             Width = FullWidth;
-            Left = Math.Clamp(want, 0, screenW - Width);
+            var asked = busy != null || noFrameUntil != default;
+            Left = Math.Clamp(pos == 3 || !asked ? want : tray - FullWidth - 6, 0, screenW - Width);
             return;
         }
 
@@ -163,7 +172,9 @@ public partial class BarWindow : Window
                  : fit.OrderBy(z => Distance(z, want, Math.Min(FullWidth, z.End - z.Start))).First();
 
         Width = Math.Clamp(zone.End - zone.Start, Math.Min(MinWidth_, zone.End - zone.Start), FullWidth);
-        Left = pos == 2 ? zone.End - Width : Math.Clamp(want, zone.Start, zone.End - Width);
+        // При 125–175% края дробные: End-(End-Start) бывает на 1e-14 меньше Start, и Math.Clamp падал —
+        // а с ним и Tick мини-плеера до bar.Visibility (после игры виджет не возвращался)
+        Left = pos == 2 ? zone.End - Width : Math.Max(zone.Start, Math.Min(want, zone.End - Width));
     }
 
     // Насколько далеко промежуток от желаемого места (0 — виджет туда и так влезает)
@@ -210,26 +221,44 @@ public partial class BarWindow : Window
     }
 
     // Полоса значков панели задач. Пока Проводник жив, она та же — ищем её один раз, а не обходим всю панель каждые 1,5 с
-    static AutomationElement? frame;
+    static AutomationElement? frame, bar;   // bar — сама панель задач: по её ширине переводим пиксели
+    // Панель без такой полосы (Windows 10, StartAllBack) — не обходим её всю каждые 1,5 с: после 10 промахов подряд пробуем раз в 30 с.
+    // Первые промахи — каждые 1,5 с, как раньше: после входа и перезапуска Проводника полоса появляется чуть позже окна панели,
+    // и виджет полминуты стоял бы не на своём месте
+    static DateTime noFrameUntil;
+    static int misses;   // сколько раз подряд полосу не нашли
 
     // Кнопки на панели задач: «Пуск», поиск, погода, значки программ. Их места — то, что занято
     static List<(double L, double R)>? ReadBusy(double scale)
     {
         try
         {
-            frame ??= AutomationElement.FromHandle(FindWindow("Shell_TrayWnd", null)).FindFirst(TreeScope.Descendants,
+            if (frame == null && Clock.Now < noFrameUntil) return null;
+            var trayWnd = FindWindow("Shell_TrayWnd", null);
+            bar ??= AutomationElement.FromHandle(trayWnd);
+            frame ??= bar.FindFirst(TreeScope.Descendants,
                 new PropertyCondition(AutomationElement.ClassNameProperty, "Taskbar.TaskbarFrameAutomationPeer"));
-            if (frame == null) return null;
+            if (frame == null) { noFrameUntil = Clock.Now + TimeSpan.FromSeconds(++misses < 10 ? 1.5 : 30); return null; }
+            misses = 0;
+            // UI Automation всегда отдаёт настоящие пиксели экрана, а Windows нам — свои, если масштаб сменили после запуска.
+            // Переводим по ширине самой панели: она начинается с x = 0 и там, и там. Масштаб не менялся — k = 1
+            var p = bar.Current.BoundingRectangle;
+            var k = GetWindowRect(trayWnd, out var w) && w.Right > w.Left && p.Width > 0 ? (w.Right - w.Left) / p.Width : 1;
+            // Полосу ищем выше, до кэша: найденная под кэшем она была бы без живой ссылки, и FindAll падал бы
+            var cache = new CacheRequest { AutomationElementMode = AutomationElementMode.None };   // только прямоугольники, одним вызовом, без живых ссылок на элементы Проводника
+            cache.Add(AutomationElement.BoundingRectangleProperty);
+            AutomationElementCollection buttons;
+            using (cache.Activate()) buttons = frame.FindAll(TreeScope.Children, System.Windows.Automation.Condition.TrueCondition);
             var list = new List<(double, double)>();
-            foreach (AutomationElement button in frame.FindAll(TreeScope.Children, System.Windows.Automation.Condition.TrueCondition))
+            foreach (AutomationElement button in buttons)
             {
-                var r = button.Current.BoundingRectangle;
-                if (!r.IsEmpty && r.Width > 0) list.Add((r.Left / scale, r.Right / scale));
+                var r = button.Cached.BoundingRectangle;
+                if (!r.IsEmpty && r.Width > 0) list.Add((r.Left * k / scale, r.Right * k / scale));
             }
-            if (list.Count == 0) { frame = null; return null; }   // «Пуск» есть всегда: пусто — полоса устарела (Проводник перезапустился), ищем заново
+            if (list.Count == 0) { frame = bar = null; return null; }   // «Пуск» есть всегда: пусто — полоса устарела (Проводник перезапустился), ищем заново
             return list;
         }
-        catch { frame = null; return null; }   // Windows не ответила, Проводник перезапустился или панель другая (Windows 10) — работаем по-старому
+        catch { frame = bar = null; return null; }   // Windows не ответила, Проводник перезапустился или панель другая (Windows 10) — работаем по-старому
     }
 
     // Где начинаются значки у часов. Не нашли — считаем, что они занимают ~290 пикселей справа

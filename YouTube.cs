@@ -107,9 +107,10 @@ static class YouTube
     {
         var gen = generation;
         var cookies = await PlayerWindow.Cookies();
-        var (index, pageId) = await PlayerWindow.Account();   // тот же аккаунт, что выбран во встроенном плеере
-        if (gen != generation) throw new NotSignedInException();   // пока читали cookie, вышли — старый вход не используем
         var sapisid = Sapisid(cookies);
+        // тот же аккаунт, что выбран во встроенном плеере; не вошли — страницу не ждём
+        var (index, pageId) = sapisid == null ? ("0", "") : await PlayerWindow.Account();
+        if (gen != generation) throw new NotSignedInException();   // пока читали cookie, вышли — старый вход не используем
         IsSignedIn = sapisid != null;
         if (sapisid == null) throw new NotSignedInException();
         return new(string.Join("; ", cookies.Select(c => c.Key + "=" + c.Value)), sapisid, gen, index, pageId);
@@ -125,7 +126,8 @@ static class YouTube
                 ["client"] = new JsonObject
                 {
                     ["clientName"] = "WEB_REMIX",
-                    ["clientVersion"] = "1." + DateTime.UtcNow.AddDays(-1).ToString("yyyyMMdd") + ".01.00",
+                    // дата всегда по григорианскому календарю, иначе в тайской/арабской локали год 2569/1448
+                    ["clientVersion"] = "1." + DateTime.UtcNow.AddDays(-1).ToString("yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture) + ".01.00",
                     ["hl"] = Loc.English ? "en" : "ru"
                 }
             }
@@ -193,9 +195,9 @@ static class YouTube
             });
             if (next == null) break;
             try { page = await Browse(s, continuation: next); }
-            // сервер не принял продолжение — показываем то, что уже есть, а не ошибку.
-            // Связь оборвалась (кода ответа нет) — ошибка, как раньше: иначе неполный список заменил бы полный в кэше
-            catch (HttpRequestException ex) when (ex.StatusCode != null) { break; }
+            // сервер отверг продолжение (4xx) — показываем то, что уже есть, а не ошибку.
+            // Связь оборвалась, 429 или 5xx (временно) — ошибка, как раньше: иначе неполный список заменил бы полный в кэше
+            catch (HttpRequestException ex) when (ex.StatusCode is { } c && (int)c < 500 && (int)c != 429) { break; }
         }
         return result;
 
@@ -221,7 +223,10 @@ static class YouTube
             if (shelf == null && e.TryGetProperty("musicPlaylistShelfRenderer", out var sh)) shelf = sh;
             return shelf == null;
         });
-        if (shelf == null || !shelf.Value.TryGetProperty("contents", out var first)) return result;   // пустой плейлист
+        // Списка песен на странице нет вовсе — YouTube поменял формат ответа. Это ошибка, а не пустой плейлист:
+        // иначе пустой список молча заменил бы песни в кэше (по ним ещё можно играть)
+        if (shelf == null) throw new FormatException("YouTube Music: musicPlaylistShelfRenderer");
+        if (!shelf.Value.TryGetProperty("contents", out var first)) return result;   // пустой плейлист
 
         var next = ReadTracks(first, result);
         for (int n = 0; next != null && n < 50; n++)   // по 100 песен за раз, до 5000

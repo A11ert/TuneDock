@@ -19,6 +19,10 @@ public partial class SettingsWindow : Window
     SettingsWindow()
     {
         InitializeComponent();
+        // Мелкий экран или крупный масштаб: окно без рамки и не растягивается — не даём ему вылезти за экран (содержимое прокрутится)
+        var a = SystemParameters.WorkArea;
+        Height = Math.Min(Height, a.Height);
+        Width = Math.Min(Width, a.Width);
         SourceInitialized += (_, _) => Glass.Apply(this);
         KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
         Closed += (_, _) => { instance = null; Settings.Changed -= Sync; };

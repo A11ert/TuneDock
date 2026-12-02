@@ -43,12 +43,7 @@ public partial class TrackToast : Window
         timer.Tick += (_, _) => Leave();
 
         // песня или обложка могли смениться, пока уведомление на экране — показываем то, что играет сейчас
-        Action refresh = () => Dispatcher.Invoke(() =>
-        {
-            TitleText.Text = Media.Title;
-            ArtistText.Text = Media.Artist;
-            CoverImage.Source = Media.Cover;
-        });
+        Action refresh = () => Dispatcher.BeginInvoke(Fill);
         Media.Changed += refresh;
         Closed += (_, _) => { timer.Stop(); Media.Changed -= refresh; };
     }
@@ -76,12 +71,18 @@ public partial class TrackToast : Window
             done: () => Dispatcher.BeginInvoke(Close), accelerate: !fast);
     }
 
+    // одно место, где уведомление берёт песню и обложку — для смены трека и для показа
+    void Fill()
+    {
+        TitleText.Text = Media.Title;
+        ArtistText.Text = Media.Artist;
+        CoverImage.Source = Media.Cover;
+    }
+
     public static void Pop()
     {
         current ??= new TrackToast();
-        current.TitleText.Text = Media.Title;
-        current.ArtistText.Text = Media.Artist;
-        current.CoverImage.Source = Media.Cover;
+        current.Fill();   // заполняем сами: Media.Changed после смены трека может и не прийти
         current.timer.Stop();   // песни переключают быстро — продлеваем, а не плодим окна
         current.timer.Start();
         current.Show();

@@ -15,6 +15,11 @@ public partial class PlayerWindow : Window
     PlayerWindow()
     {
         InitializeComponent();
+        // Свёрнутое окно WebView2 не замечает (он дочернее окно, IsVisible остаётся true) и рисует страницу дальше — прячем её, как за экраном.
+        // Окно за экраном (Left < -10000) не трогаем: там страницу прячут/показывают Init, Play и KickPlay.
+        // Прячем, только если встроенный плеер уже играл (его сессия в Windows есть): спрятанная страница, которая ни разу
+        // не играла, музыку не загрузит — кликнули песню на странице и сразу свернули, а она так и не пошла бы
+        StateChanged += (_, _) => { if (!dead && Left > -10000 && Web.CoreWebView2 != null) HidePage(WindowState == WindowState.Minimized && Media.IsEmbedded); };
         MoveAway();
         Show();   // окно должно существовать, чтобы WebView2 запустился, но его не видно
         ready = Init();
@@ -77,7 +82,7 @@ public partial class PlayerWindow : Window
     // Выйти из YouTube Music внутри программы: стираем cookie и перезагружаем страницу
     public static async void SignOut()
     {
-        account = ("0", "");   // вышли — номер входа и бренд-аккаунт прошлого аккаунта больше не годятся
+        account = null;   // вышли — номер входа и бренд-аккаунт прошлого аккаунта больше не годятся; страницу нового входа снова ждём
         try
         {
             var p = Get();   // плеер ещё не запускался — запускаем, иначе cookie останутся в его профиле
@@ -97,19 +102,29 @@ public partial class PlayerWindow : Window
         {
             await Task.Delay(wait);
             if (id != playId) return;   // уже включили другое — этот пинок устарел
-            // пинаем, только если песня ещё не начиналась (а не если её поставили на паузу)
-            await Web.CoreWebView2.ExecuteScriptAsync(
-                "(() => { const v = document.querySelector('video'); if (v && v.paused && v.currentTime < 1) v.play(); })()");
+            // пинаем, только если песня ещё не начиналась (а не если её поставили на паузу).
+            // Песня уже идёт сама — сразу снова не рисуем страницу; не началась — пинаем и ждём дальше, как раньше
+            // (проверяем ДО пинка: после v.play() paused сразу false, и страница спряталась бы раньше, чем музыка пошла)
+            var playing = await Web.CoreWebView2.ExecuteScriptAsync(
+                "(() => { const v = document.querySelector('video'); if (v && v.paused && v.currentTime < 1) { v.play(); return false; } return !!v; })()");
+            if (playing == "true")
+            {
+                // за экраном или свёрнуто — не рисуем; открытое окно страницу показывает, спрячет MoveAway
+                if (id == playId && (Left < -10000 || WindowState == WindowState.Minimized)) HidePage(true);
+                return;
+            }
         }
         // Музыка пошла (или уже играла и её поставили на паузу) и окно за экраном — снова не рисуем страницу.
-        // Ещё не начиналась (медленно грузится) — проверяем снова через 5 с, пока не включат другое или не откроют окно
-        for (int i = 0; i < 24; i++)   // не дольше ~2 минут: музыка так и не пошла — дальше не опрашиваем страницу
+        // Ещё не начиналась (медленно грузится, нет сети) — проверяем снова: первые ~2 минуты каждые 5 с, потом каждые 30 с,
+        // пока не пойдёт музыка, не включат другое или не откроют окно. Ошибка скрипта = браузер закрылся, тогда прятать нечего.
+        // Сами по времени не прячем: спрятанная страница, которая ни разу не играла, музыку не загрузит (кнопка Play в мини не сработала бы)
+        for (int i = 0; ; i++)
         {
             var started = await Web.CoreWebView2.ExecuteScriptAsync(
                 "(() => { const v = document.querySelector('video'); return !!(v && (!v.paused || v.currentTime > 0)); })()");
-            if (id != playId || Left > -10000) return;   // пока ждали ответ, включили другое или открыли окно
+            if (id != playId || (Left > -10000 && WindowState != WindowState.Minimized) || dead) return;   // пока ждали ответ, включили другое, окно открыли (не свёрнутым) или браузер плеера закрылся
             if (started == "true") { HidePage(true); return; }
-            await Task.Delay(5000);
+            await Task.Delay(i < 24 ? 5000 : 30000);
         }
     }
 
@@ -142,6 +157,9 @@ public partial class PlayerWindow : Window
     // не запустился или закрылся — считаем, что встроенного плеера нет (кнопки повтора/перемешать не шлём в пустоту)
     public static bool IsRunning => instance != null && !instance.ready.IsFaulted && !instance.dead;
 
+    // Окно YouTube Music сейчас на экране (Open), а не за краем (MoveAway прячет его из панели задач)
+    public static bool Shown => instance is { IsVisible: true, ShowInTaskbar: true };
+
     // Нажать кнопку в плеере YouTube Music (повтор / перемешать) — Windows этого не умеет за браузер
     // Режим повтора на странице YouTube Music: у панели плеера есть атрибут repeat-mode = NONE / ALL / ONE.
     // Браузер не передаёт его в Windows, поэтому читаем сами. Страницей можно управлять только из UI-потока
@@ -171,28 +189,44 @@ public partial class PlayerWindow : Window
     // Какой аккаунт выбран на странице: номер входа (SESSION_INDEX) и бренд-аккаунт (DELEGATED_SESSION_ID).
     // Страница шлёт их в каждом запросе — без них сайт отдаёт библиотеку основного аккаунта.
     // Страница не ответила (грузится, открыт вход Google) — берём прошлый ответ
-    static (string Index, string PageId) account = ("0", "");
+    static (string Index, string PageId)? account;   // null — ещё не узнали: после запуска/входа страница ещё грузится
     public static async Task<(string Index, string PageId)> Account()
     {
         try
         {
             var p = Get();
             await p.ready;
-            var json = await p.Dispatcher.InvokeAsync(() => p.Web.CoreWebView2.ExecuteScriptAsync(
-                    "typeof ytcfg == 'undefined' ? null : [String(ytcfg.get('SESSION_INDEX') ?? 0), String(ytcfg.get('DELEGATED_SESSION_ID') ?? '')]"))
-                .Task.Unwrap().WaitAsync(TimeSpan.FromSeconds(1));
-            // только цифры — в заголовок запроса ничего постороннего не попадёт
-            if (System.Text.Json.JsonSerializer.Deserialize<string[]>(json) is [var i, var id]
-                && System.Text.RegularExpressions.Regex.IsMatch(i, @"^\d+$") && System.Text.RegularExpressions.Regex.IsMatch(id, @"^\d*$"))
-                account = (i, id);
+            // ready — это только «начали открывать сайт»; ytcfg появится, когда страница загрузится.
+            // Не дождёмся — возьмём библиотеку основного аккаунта и запишем её в кэш, поэтому первый раз ждём до ~8 с
+            var until = Clock.Now.AddSeconds(8);
+            while (true)
+            {
+                try
+                {
+                    var json = await p.Dispatcher.InvokeAsync(() => p.Web.CoreWebView2.ExecuteScriptAsync(
+                            // readyState: пока страница разбирается, ytcfg уже есть, а настроек входа в нём ещё нет
+                            "typeof ytcfg == 'undefined' || document.readyState == 'loading' ? null : [String(ytcfg.get('SESSION_INDEX') ?? 0), String(ytcfg.get('DELEGATED_SESSION_ID') ?? '')]"))
+                        .Task.Unwrap().WaitAsync(TimeSpan.FromSeconds(1));
+                    // только цифры — в заголовок запроса ничего постороннего не попадёт
+                    if (System.Text.Json.JsonSerializer.Deserialize<string[]>(json) is [var i, var id]
+                        && System.Text.RegularExpressions.Regex.IsMatch(i, @"^\d+$") && System.Text.RegularExpressions.Regex.IsMatch(id, @"^\d*$"))
+                        return (account = (i, id)).Value;
+                }
+                catch { }
+                if (account != null || Clock.Now > until) break;   // прошлый ответ уже есть — не ждём
+                await Task.Delay(400);
+            }
         }
         catch { }
-        return account;
+        return account ??= ("0", "");   // не дождались один раз (нет сети, страница согласия) — больше не ждём
     }
 
-    public static void Click(string selector) =>
-        _ = instance?.Web.CoreWebView2?.ExecuteScriptAsync(
-            $"document.querySelector('ytmusic-player-bar {selector}')?.click()");
+    // После падения браузера плеера свойство CoreWebView2 бросает исключение — нажатие просто пропадает
+    public static void Click(string selector)
+    {
+        try { _ = instance?.Web.CoreWebView2?.ExecuteScriptAsync($"document.querySelector('ytmusic-player-bar {selector}')?.click()"); }
+        catch { }
+    }
 
     // Включить плейлист / трек / поиск
     public static async Task Play(string url)

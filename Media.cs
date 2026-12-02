@@ -16,6 +16,7 @@ static class Media
     static string? rawTitle;
     public static string Title => rawTitle == null ? Loc.T("NothingPlaying") : rawTitle == "" ? Loc.T("Untitled") : rawTitle;
     public static bool HasPlayer => rawTitle != null;   // есть ли плеер/песня (а не «ничего не играет»)
+    public static string RawTitle => rawTitle ?? "";   // название как есть, без «Ничего не играет»/«Без названия»; "" — песни нет
     public static string Artist { get; private set; } = "";
     public static BitmapImage? Cover { get; private set; }
     public static bool IsPlaying { get; private set; }
@@ -24,7 +25,7 @@ static class Media
     public static TimeSpan Duration { get; private set; }
     public static bool CanSeek { get; private set; }
     static TimeSpan position;
-    static DateTimeOffset positionAt;
+    static DateTime positionAt;   // по Clock.Now: перевод часов Windows не сдвигает полоску
 
     // Повтор и перемешивание (умеют не все плееры — браузеры, например, нет)
     public static bool CanShuffle { get; private set; }
@@ -41,27 +42,28 @@ static class Media
         get
         {
             if (!IsPlaying) return position;
-            var now = position + (DateTimeOffset.Now - positionAt);
-            return now > Duration ? Duration : now;
+            var now = position + (Clock.Now - positionAt);
+            return now < TimeSpan.Zero ? TimeSpan.Zero : now > Duration ? Duration : now;   // плеер мог прислать позицию меньше нуля — отрицательная ширина полоски уронила бы таймер
         }
     }
 
     public static async Task Start()
     {
-        // При автозапуске (сразу после входа в Windows) служба «что играет» может быть ещё не готова — пробуем несколько раз
-        for (var i = 0; i < 5 && manager == null; i++)
+        // При автозапуске (сразу после входа в Windows) служба «что играет» может быть ещё не готова (или подвисает).
+        // Пробуем, пока не ответит: первые 5 раз — каждые 3 с, дальше — раз в 30 с (в Windows N службы может не быть вовсе).
+        // Раньше сдавались через ~15 с — на медленном ноутбуке при входе «ничего не играет» оставалось до перезапуска
+        for (var i = 0; manager == null; i++)
         {
-            try { manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync(); }
-            catch { await Task.Delay(3000); }
+            try { manager = await GlobalSystemMediaTransportControlsSessionManager.RequestAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)); }
+            catch (Exception e) { if (i == 4) App.Log(e); }   // один раз, чтобы в error.log было видно, почему «ничего не играет»
+            if (manager == null) await Task.Delay(i < 5 ? 3000 : 30000);   // и без ошибки, если служба вернула пусто, — иначе цикл крутился бы без пауз
         }
-        // так и не дала доступ (например, Windows N без службы) — плеер просто покажет «ничего не играет»
-        if (manager == null) return;
         try
         {
             manager.CurrentSessionChanged += (_, _) => OnCurrentChanged();
             manager.SessionsChanged += (_, _) => OnCurrentChanged();   // плеер закрылся/открылся, а «главный» не сменился — иначе висел бы старый трек
         }
-        catch { }
+        catch (Exception e) { App.Log(e); }
         Attach();
     }
 
@@ -133,7 +135,7 @@ static class Media
             }
             catch { session = null; }   // служба Windows пропала посреди вызова — считаем, что ничего не играет
         }
-        // вне замка: Refresh может сразу дёрнуть UI-поток (Dispatcher.Invoke), а Start зовёт Attach из UI-потока — была бы взаимная блокировка
+        // вне замка: Refresh может сразу дёрнуть UI-поток (обложка собирается через Dispatcher.Invoke), а Start зовёт Attach из UI-потока — была бы взаимная блокировка
         _ = Refresh();
     }
 
@@ -196,14 +198,16 @@ static class Media
                 var time = s.GetTimelineProperties();
                 Duration = time.EndTime - time.StartTime;
                 position = time.Position;
-                // некоторые плееры не пишут время обновления — тогда считаем «сейчас»
-                positionAt = time.LastUpdatedTime.Year > 2000 ? time.LastUpdatedTime : DateTimeOffset.Now;
+                // плеер пишет время обновления по часам Windows — переводим «сколько прошло» в наши часы (не пишет — значит «сейчас»)
+                var age = time.LastUpdatedTime.Year > 2000 ? DateTimeOffset.Now - time.LastUpdatedTime : TimeSpan.Zero;
+                if (age > Duration) age = Duration;   // дольше песни — полоска и так в конце; «возраст» в годы (часы поправили после севшей батарейки) уронил бы вычитание
+                positionAt = Clock.Now - (age > TimeSpan.Zero ? age : TimeSpan.Zero);
                 CanSeek = info.Controls.IsPlaybackPositionEnabled && Duration > TimeSpan.Zero;
             }
         }
         catch { }   // плеер закрылся посреди запроса — просто ждём следующего события
         finally { gate.Release(); }
-        // события — уже после Release: обработчики ждут UI-поток (Dispatcher.Invoke)
+        // события — уже после Release: обработчики сами переходят в UI-поток (BeginInvoke) — их ошибки ловит DispatcherUnhandledException
         if (trackChanged) TrackChanged?.Invoke();
         Changed?.Invoke();
     }
@@ -244,6 +248,8 @@ static class Media
 
     static byte[] coverBytes = Array.Empty<byte>(), staleBytes = Array.Empty<byte>();
     static DateTime staleUntil;
+    static int coverCheckId;   // номер последней перепроверки обложки: каждое событие в «чужое» окно запускало свою цепочку — оставляем одну, как switchId
+    static BitmapImage? decoded;   // картинка из coverBytes: держим и после «чужой» обложки, чтобы тот же альбом не собирать заново
 
     static async Task LoadCover(Windows.Storage.Streams.IRandomAccessStreamReference? thumb)
     {
@@ -259,10 +265,12 @@ static class Media
         {
             Cover = null;
             // вдруг это правда та же обложка (тот же альбом) — перепроверим чуть позже
-            _ = Task.Delay(5200).ContinueWith(_ => Refresh());
+            var id = ++coverCheckId;
+            _ = Task.Delay(5200).ContinueWith(_ => { if (id == coverCheckId) _ = Refresh(); });
             return;
         }
-        if (Cover != null && data.AsSpan().SequenceEqual(coverBytes)) return;   // та же картинка
+        // та же картинка (или тот же альбом после «чужой» обложки) — тот же объект, фон не перерисовывается
+        if (decoded != null && data.Length > 0 && data.AsSpan().SequenceEqual(coverBytes)) { Cover = decoded; return; }
 
         // BitmapImage — объект WPF: созданный в фоновом потоке, он заводит там свой Dispatcher со скрытым окном,
         // который никто не закрывает (утечка). Поэтому собираем картинку в UI-потоке — она маленькая, это быстро
@@ -279,7 +287,7 @@ static class Media
             return b;
         });
         if (img == null) return;   // приложение закрывается
-        Cover = img;
+        Cover = decoded = img;
         coverBytes = data;
     }
 

@@ -42,9 +42,27 @@ static class Glass
     [DllImport("user32.dll")]
     static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
 
-    // Поднять окно поверх всех «поверх всех» (панель задач тоже такая и может перекрыть нас)
-    public static void BringToTop(Window w) =>
-        SetWindowPos(new WindowInteropHelper(w).Handle, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0200);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr FindWindow(string cls, string? title);
+
+    [DllImport("user32.dll")]
+    static extern IntPtr GetWindow(IntPtr hwnd, uint cmd);
+
+    // Поднять окно поверх всех «поверх всех» (панель задач тоже такая и может перекрыть нас).
+    // Поднимаемся, только если панель задач правда оказалась над нами (или у окна слетел «поверх всех»).
+    // Без проверки каждые 300 мс отбирали верх у всех «поверх всех» окон: своего тоста, подсказок, чужих виджетов.
+    // Проверка точная, поэтому подъём на каждом кадре после смены окна срабатывает в тот же кадр, что и раньше
+    public static void BringToTop(Window w)
+    {
+        var hwnd = new WindowInteropHelper(w).Handle;
+        var tray = FindWindow("Shell_TrayWnd", null);   // не запоминаем: Проводник может перезапуститься
+        var covered = (GetWindowLong(hwnd, -20) & 0x8) == 0;   // GWL_EXSTYLE, WS_EX_TOPMOST
+        // GW_HWNDPREV — идём вверх по окнам над нами; над нами только «поверх всех», их немного (512 — на случай перестановок во время обхода).
+        // Панели задач нет (Проводник перезапускается) — tray = 0, совпадения не будет, и не поднимаемся: перекрывать нас нечему
+        var cur = hwnd;
+        for (var i = 0; !covered && i < 512 && (cur = GetWindow(cur, 3)) != IntPtr.Zero; i++) covered = cur == tray;
+        if (covered) SetWindowPos(hwnd, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0200);
+    }
 
     [DllImport("user32.dll")]
     static extern int GetWindowLong(IntPtr hwnd, int index);

@@ -24,6 +24,7 @@ public partial class LibraryWindow : Window
         // поэтому до первого показа прячем его за экран, а потом ставим над плеером
         anchor = mini;
         var a = SystemParameters.WorkArea;
+        MaxHeight = Math.Min(MaxHeight, a.Height - 24);   // с отступами 12 сверху и снизу (см. TargetTop) не залезаем на панель задач и виджет
         Left = Math.Clamp(mini.Left + mini.Width - Width, a.Left + 12, a.Right - Width - 12);
         Top = -10000;
 
@@ -49,20 +50,29 @@ public partial class LibraryWindow : Window
         SourceInitialized += (_, _) => Glass.Apply(this);
         // Пока смотрите плейлисты, в фоне запускаем встроенный плеер — к клику по песне он уже готов.
         // С низким приоритетом: сначала окно плавно откроется, потом уже плеер
-        Loaded += (_, _) => Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(() =>
+        Loaded += (_, _) =>
         {
-            // Создание окна плеера на миг забирает фокус у этого окна — а без фокуса оно закрывается.
-            // Поэтому на время запуска плеера не закрываемся и потом возвращаем себе фокус
-            warming = true;
-            PlayerWindow.Warm();
+            // Встроенным плеером ни разу не пользовались (нет его профиля) — WebView2 не трогаем: он живёт до выхода из программы
+            // (сотни МБ), а тому, кто слушает Spotify, не нужен. Войдут — плеер запустит кнопка входа.
+            // Профиль есть, а плейлистов в памяти нет (кэш стёрли после ошибки 401/403, файл не записался) — запускаем как раньше:
+            // вход в профиле, скорее всего, жив, и список вернётся сам
+            if (playlists.Count == 0 && !PlayerWindow.IsRunning && !System.IO.Directory.Exists(System.IO.Path.Combine(YouTube.Folder, "webview")))
+            { StatusText.Text = Loc.T("SignInYTMHint"); return; }
             Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(() =>
             {
-                warming = false;
-                if (closed) return;
-                Activate();
-                _ = LoadPlaylists();   // плейлисты берём из YouTube Music во встроенном плеере — он уже запущен
+                // Создание окна плеера на миг забирает фокус у этого окна — а без фокуса оно закрывается.
+                // Поэтому на время запуска плеера не закрываемся и потом возвращаем себе фокус
+                warming = true;
+                PlayerWindow.Warm();
+                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(() =>
+                {
+                    warming = false;
+                    if (closed) return;
+                    Activate();
+                    _ = LoadPlaylists();   // плейлисты берём из YouTube Music во встроенном плеере — он уже запущен
+                }));
             }));
-        }));
+        };
         KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
 
         // Клик в любое другое место — окно закрывается (кроме момента входа в YouTube Music)
@@ -79,7 +89,6 @@ public partial class LibraryWindow : Window
             Topmost = true;
             _ = LoadPlaylists();
         };
-        ShowAccountButton();
 
         // Громкость обновляем два раза в секунду (её могли поменять кнопками на клавиатуре)
         var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
@@ -88,7 +97,7 @@ public partial class LibraryWindow : Window
         Closed += (_, _) => timer.Stop();
 
         // Сменилась песня — переносим подсветку в списке песен
-        Action mark = () => Dispatcher.Invoke(MarkNow);
+        Action mark = () => Dispatcher.BeginInvoke(MarkNow);
         Media.Changed += mark;
         Closed += (_, _) => Media.Changed -= mark;
         Tick();
@@ -97,6 +106,7 @@ public partial class LibraryWindow : Window
         var cached = Cache.Playlists();
         // «Понравившаяся музыка» в памяти могла остаться на старом языке — берём текущий
         if (cached != null) foreach (var p in cached) playlists.Add(p.Url.EndsWith("list=LM") ? p with { Name = Loc.T("LikedMusic") } : p);
+        ShowAccountButton();   // после плейлистов из памяти — по ним подсказка знает, что уже входили
     }
 
     // Закрытие: содержимое гаснет, а окно «сворачивается» к плееру (стекло окна прозрачным не делается — раньше
@@ -129,23 +139,24 @@ public partial class LibraryWindow : Window
         Anim.Appear(row, 6, 220, 80 + Math.Min(i, 12) * 35);
     }
 
-    void ShowAccountButton() =>
-        AccountButton.ToolTip = YouTube.IsSignedIn ? Loc.T("RefreshPlaylists") : Loc.T("SignInYTM");
+    void ShowAccountButton() =>   // после запуска вход ещё не проверяли — плейлисты из памяти значат, что входили
+        AccountButton.ToolTip = YouTube.IsSignedIn || playlists.Count > 0 ? Loc.T("RefreshPlaylists") : Loc.T("SignInYTM");
 
     // Вошли — значок просто обновляет список. Не вошли — открываем YouTube Music, чтобы войти.
     // Выйти можно только через меню в трее
     async void OnAccount(object s, RoutedEventArgs e)
     {
-        if (YouTube.IsSignedIn) { await LoadPlaylists(); return; }
+        if (YouTube.IsSignedIn || playlists.Count > 0) { await LoadPlaylists(); return; }
         try
         {
-            await PlayerWindow.Ready();
+            warming = true;   // запуск плеера на миг забирает фокус — не закрываемся (как в Loaded)
+            try { await PlayerWindow.Ready(); } finally { warming = false; }
             signingIn = true;    // пока входят, окно не закрывается; вернутся в него — обновим плейлисты
             Topmost = false;     // окно YouTube Music не должно прятаться под нами
             StatusText.Text = Loc.T("SignInHint");
             PlayerWindow.Open();
         }
-        catch (Exception ex) { StatusText.Text = Loc.T("Failed") + ex.Message; }   // нет WebView2
+        catch (Exception ex) { Activate(); StatusText.Text = Loc.T("Failed") + ex.Message; }   // нет WebView2; фокус могли забрать — возвращаем, иначе клик мимо окно не закроет
     }
 
     bool loading;
@@ -212,6 +223,9 @@ public partial class LibraryWindow : Window
 
     void Tick()
     {
+        // Вход бросили: YouTube Music закрыли, пока были в другом окне, — фокус к нам уже не вернётся.
+        // Закрываемся как при клике мимо, иначе окно висит за другими, а мини-плеер не заезжает в стену
+        if (signingIn && !IsActive && !PlayerWindow.Shown) { Close(); return; }
         // Читаем громкость одним запросом: каждое чтение — запрос к звуковой службе Windows
         var (level, muted) = Volume.Read();
         // Пока пользователь тянет ползунок, не дёргаем его
@@ -269,6 +283,7 @@ public partial class LibraryWindow : Window
         SearchBox.Text = "";
         try
         {
+            await StartPlayer();
             await PlayerWindow.Play(url);
             PlayerWindow.Open();   // результаты поиска надо увидеть, поэтому показываем YouTube Music
         }
@@ -389,8 +404,8 @@ public partial class LibraryWindow : Window
     void MarkNow()
     {
         if (TrackList.ItemsSource is not List<Track> tracks) return;
-        // читаем один раз (Media меняет название из фонового потока); «Ничего не играет»/«Без названия» — не песня, не подсвечиваем
-        var title = Media.HasPlayer && Media.Title != Loc.T("Untitled") ? Media.Title : "";
+        // читаем один раз (Media меняет название из фонового потока); без подстановок, иначе песня «Untitled» не подсветится
+        var title = Media.RawTitle;
         // сначала точное совпадение; «содержит» — только если точного нет (иначе горели «Stay» и «Stay With Me» сразу)
         var exact = tracks.Any(t => string.Equals(t.Title, title, StringComparison.OrdinalIgnoreCase));
         bool ByTitle(Track t) => title != "" && (exact
@@ -413,10 +428,22 @@ public partial class LibraryWindow : Window
         if (animateRows && i < 12) Anim.Appear(row, 6, 200, i * 30);   // первые строки появляются по очереди
     }
 
+    // Плеер ещё не запущен (для слушателей Spotify его не запускаем, см. Loaded): его запуск на миг забирает фокус —
+    // не закрываемся (иначе окно пропадало за 1–3 с до появления YouTube Music, а ошибку запуска никто бы не увидел)
+    // и потом возвращаем фокус себе, как в Loaded. Open() потом заберёт его, и окно закроется как при клике мимо
+    async Task StartPlayer()
+    {
+        if (PlayerWindow.IsRunning) return;
+        warming = true;
+        try { await PlayerWindow.Ready(); }
+        finally { warming = false; if (!closed) Activate(); }
+    }
+
     async void OnShowPlayer(object s, RoutedEventArgs e)
     {
         try
         {
+            await StartPlayer();
             await PlayerWindow.Ready();
             PlayerWindow.Open();
         }

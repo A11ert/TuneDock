@@ -36,7 +36,8 @@ public partial class MiniWindow : Window
     string? shownTrack;
     bool? shownPlaying;        // пауза или играет — с каким состоянием бегущая строка уже запущена
     string? marqueeKey;       // с какими настройками бегущая строка уже запущена
-    int ticks;
+    readonly DispatcherTimer timer = new();               // поле: ApplySize меняет частоту под режим
+    DateTime progressAt, fullscreenAt, placedAt;          // когда последний раз обновляли (Clock.Now)
 
     // Настройки, от которых зависит бегущая строка: включена ли, скорость анимаций, кнопки в виджете (меняют ширину названия)
     static string MarqueeKey()
@@ -65,8 +66,8 @@ public partial class MiniWindow : Window
             Glass.Apply(this);
             Glass.NoActivate(this);   // клик по мини-окну не забирает фокус у большого окна
         };
-        Media.Changed += () => Dispatcher.Invoke(ShowTrack);
-        Media.TrackChanged += () => Dispatcher.Invoke(OnTrackChanged);
+        Media.Changed += () => Dispatcher.BeginInvoke(ShowTrack);
+        Media.TrackChanged += () => Dispatcher.BeginInvoke(OnTrackChanged);
         marqueeKey = MarqueeKey();
         Settings.Changed += () =>
         {
@@ -116,9 +117,14 @@ public partial class MiniWindow : Window
             await Media.Start();
         };
 
-        // 20 раз в секунду: полоска прогресса, выезд из стены, прятки в играх
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
-        timer.Tick += (_, _) => Tick();
+        // Полоска прогресса, выезд из стены, прятки в играх: у стены 20 раз в секунду, иначе 10 (частоту ставит ApplySize)
+        // Ошибка внутри Tick навсегда останавливает DispatcherTimer (WPF взводит его снова, только если обработчик вышел без ошибки) —
+        // ловим и отдаём общему обработчику: error.log и перезапуск при поломке отрисовки — как раньше, а таймер живёт дальше
+        timer.Tick += (_, _) =>
+        {
+            try { Tick(); }
+            catch (Exception ex) { Dispatcher.BeginInvoke(() => System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(ex)); }
+        };
         timer.Start();
     }
 
@@ -169,13 +175,11 @@ public partial class MiniWindow : Window
         b.IsEnabled = available;
         // Включено — выделяем так же, как «играть» в выбранном стиле кнопок, чтобы сразу было видно; выключено — обычный значок
         var lit = available && on;
-        StyleButton(b, main: false, lit);
+        Theme.StyleButton(b, main: false, lit);
         b.Opacity = !available ? 0.25 : lit ? 1 : 0.6;
         // ничего не играет — просто название кнопки, винить браузер не за что
         b.ToolTip = available || !Media.HasPlayer ? Loc.T(name) : Loc.T("NotSupported");   // видна и на выключенной кнопке (ShowOnDisabled в XAML)
     }
-
-    static void StyleButton(System.Windows.Controls.Button b, bool main, bool lit) => Theme.StyleButton(b, main, lit);
 
     void SetTexts()
     {
@@ -191,7 +195,7 @@ public partial class MiniWindow : Window
         // Останавливаем через ту же очередь, что и Marquee: тогда запущенный чуть раньше Marquee не включит её снова
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
         {
-            if (tucked) Anim.Shift(TitleText).BeginAnimation(System.Windows.Media.TranslateTransform.XProperty, null);
+            if (tucked) Anim.StopMarquee(TitleText);
         });
     }
 
@@ -207,7 +211,7 @@ public partial class MiniWindow : Window
 
     void UpdateProgress()
     {
-        var part = Media.Duration > TimeSpan.Zero ? Media.Position / Media.Duration : 0;
+        var part = Media.Duration > TimeSpan.Zero ? Math.Clamp(Media.Position / Media.Duration, 0, 1) : 0;   // отрицательная ширина уронила бы Tick
         Progress.Width = ProgressTrack.ActualWidth * part;
         // Пока ползунок тянут или по нему кликнули (кнопка мыши ещё зажата) — не дёргаем его,
         // иначе клик по полоске перематывал бы обратно на текущее место
@@ -223,11 +227,15 @@ public partial class MiniWindow : Window
 
     void Tick()
     {
-        // Прогресс обновляем, только когда окно видно (и не спрятано в стене), и 4 раза в секунду — чаще глаз не заметит
-        if (IsVisible && !tucked && ticks % 5 == 0) UpdateProgress();
+        // Пороги чуть меньше круглых: у Clock.Now шаг ~16 мс, иначе тики через раз проскакивали бы мимо.
+        // Время запоминаем до работы: если шаг упадёт, следующие тики всё равно дойдут до остальных проверок
+        var now = Clock.Now;
+        // Прогресс обновляем, только когда окно видно (и не спрятано в стене), и около 4 раз в секунду — чаще глаз не заметит
+        if (IsVisible && !tucked && now - progressAt >= TimeSpan.FromMilliseconds(230)) { progressAt = now; UpdateProgress(); }
 
-        if (ticks++ % 2 == 0)   // 10 раз в секунду: проверка очень дешёвая, а игра прячет/возвращает плеер почти сразу
+        if (now - fullscreenAt >= TimeSpan.FromMilliseconds(80))   // 10 раз в секунду: проверка очень дешёвая, а игра прячет/возвращает плеер почти сразу
         {
+            fullscreenAt = now;
             fullscreenRaw = Fullscreen.IsActive();
             // Прячемся сразу, а показываемся, только когда игры на весь экран нет уже 0,4 с подряд:
             // при выходе из игры Windows ещё мгновение «дёргает» её окно, и виджет мелькал
@@ -248,7 +256,7 @@ public partial class MiniWindow : Window
             bar.Visibility = show ? Visibility.Visible : Visibility.Hidden;
             // пока тащат — не трогаем; спрятан — панель задач опрашиваем реже (раз в 5 с, а не 1,5): в игре это лишняя работа,
             // но значки должны быть свежими, когда виджет вернётся
-            if (!bar.Dragging && (bar.IsVisible ? ticks % 30 == 0 : ticks % 100 == 0)) bar.Place();
+            if (!bar.Dragging && now - placedAt >= TimeSpan.FromSeconds(bar.IsVisible ? 1.5 : 5)) { placedAt = now; bar.Place(); }
             return;
         }
 
@@ -281,6 +289,10 @@ public partial class MiniWindow : Window
         // Игра / спрятали через трей — уезжаем за ближний край экрана
         if (userHidden || fullscreen) return leftHalf ? a.Left - Width - 8 : a.Right + 8;
         if (dock == Side.None) return Math.Clamp(homeLeft, a.Left, Math.Max(a.Left, a.Right - Width));   // большой размер / меньший экран — поджимаем только показ
+
+        // Сбоку подключили монитор (или туда переехала панель задач) — стены сейчас нет: стоим у края целиком.
+        // dock не меняем: отключат монитор — окно само снова спрячется в стену, а мимолётный сбой при смене разрешения не сбросит стену навсегда
+        if (!Wall(dock)) return dock == Side.Right ? a.Right - Width : a.Left;
 
         // В стене: мышь рядом (или открыты плейлисты) — выезжаем, ушла — через полсекунды заезжаем обратно
         if (MouseNear()) mouseNearAt = Clock.Now;
@@ -317,7 +329,7 @@ public partial class MiniWindow : Window
     // Режим: виджет в панели задач или обычный мини-плеер (его размер — из настроек)
     // Фон из обложки — три стиля, как во FluentFlyout:
     // 1 — обложка ×1.2, размытие 50, края плавно растворяются;
-    // 2 — растянута на всё окно ×1.8, сильное размытие 200 («цветное облако»), 80%;
+    // 2 — растянута на всё окно ×1.8, самое сильное размытие, какое умеет WPF (100 px после масштаба) — «цветное облако», 80%;
     // 3 — как первый, но едва заметный (30%)
     void ShowBackground()
     {
@@ -346,7 +358,7 @@ public partial class MiniWindow : Window
         {
             BgArt.Stretch = style == 2 ? System.Windows.Media.Stretch.Fill : System.Windows.Media.Stretch.UniformToFill;
             BgScale.ScaleX = BgScale.ScaleY = style == 2 ? 1.8 : 1.2;
-            BgBlur.Radius = style == 2 ? 200 : 50;
+            BgBlur.Radius = style == 2 ? 62 : 50;   // WPF всё равно режет размытие до 100 px (62×1.8 ≥ 100 даже в компактном размере), а запас картинки считает по полному радиусу — 200 раздувал кэш в разы
             BgArt.OpacityMask = style == 1 ? EdgeFade : null;
             BgArt.Opacity = opacity;
             BgArt.Source = cover;
@@ -419,14 +431,19 @@ public partial class MiniWindow : Window
             SeekRow.Visibility = s.ShowSeekbar ? Visibility.Visible : Visibility.Collapsed;
             ProgressTrack.Visibility = s.ShowSeekbar ? Visibility.Collapsed : Visibility.Visible;
             RepeatButton.Visibility = ShuffleButton.Visibility = s.ShowRepeatShuffle ? Visibility.Visible : Visibility.Collapsed;
-            StyleButton(PlayButton, main: true, lit: false);   // стиль кнопок из настроек (повтор/перемешивание красит SetToggle)
-            StyleButton(PrevButton, main: false, lit: false);
-            StyleButton(NextButton, main: false, lit: false);
+            Theme.StyleButton(PlayButton, main: true, lit: false);   // стиль кнопок из настроек (повтор/перемешивание красит SetToggle)
+            Theme.StyleButton(PrevButton, main: false, lit: false);
+            Theme.StyleButton(NextButton, main: false, lit: false);
             Width = 310 * scale;
             Height = (s.ShowSeekbar ? 120 : 102) * scale;
             Top = Math.Clamp(homeTop, a.Top, Math.Max(a.Top, a.Bottom - Height));   // на экране поджимаем, а запомненное место не трогаем
         }
         target = null;   // пересчитать, куда вставать по горизонтали
+
+        // Мышь у стены ловим 20 раз в секунду (выезд должен быть мгновенным), в остальных режимах хватает 10 — вдвое меньше пробуждений.
+        // Interval присваиваем, только если он поменялся: сеттер перезапускает таймер, и при перетаскивании ползунка в настройках тики не наступали бы вовсе
+        var iv = TimeSpan.FromMilliseconds(dock is Side.Left or Side.Right ? 50 : 100);
+        if (timer.Interval != iv) timer.Interval = iv;
     }
 
     static string Time(TimeSpan t) => $"{(int)t.TotalMinutes}:{t.Seconds:00}";
