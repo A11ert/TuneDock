@@ -37,7 +37,7 @@ public partial class TrackToast : Window
         ContentRendered += (_, _) =>
         {
             if (leaving) return;   // уже уезжаем — не перебиваем анимацию ухода, иначе окно не закроется
-            Anim.SlideWindow(this, top, 260);
+            Anim.SlideWindow(this, TopProperty, top, 260);
             Anim.To(Body, OpacityProperty, 1, 200);
         };
         timer.Tick += (_, _) => Leave();
@@ -55,19 +55,25 @@ public partial class TrackToast : Window
 
     bool leaving;   // уже уезжаем — второй раз не запускаем
 
-    // подвели мышь — уезжаем, чтобы не мешать кликать под уведомлением
-    void OnMouseEnter(object s, System.Windows.Input.MouseEventArgs e) => Leave();
+    // подвели мышь — быстро уходим, чтобы не мешать кликать под уведомлением
+    void OnMouseEnter(object s, System.Windows.Input.MouseEventArgs e) => Leave(fast: true);
 
-    void Leave()
+    void Leave() => Leave(fast: false);
+
+    void Leave(bool fast)
     {
         if (leaving) return;   // таймер и мышь не должны оба закрывать окно
         leaving = true;
         timer.Stop();
         if (current == this) current = null;   // следующая песня покажет новое уведомление
         // Стекло окна (Mica/Acrylic) прозрачным не становится: если гасить только текст, пустая плитка доезжала
-        // и пропадала рывком. Поэтому уезжаем целиком за край экрана, с разгоном — как уведомления Windows
-        var away = slide > 0 ? SystemParameters.PrimaryScreenHeight + 8 : -Height - 8;
-        Anim.SlideWindow(this, away, 320, accelerate: true, done: Close);
+        // и пропадала рывком. Поэтому уведомление «сворачивается» к своему краю экрана (снизу — к нижнему, сверху — к верхнему):
+        // так оно не заезжает ни на панель задач, ни на соседний монитор. Ушли по таймеру — плавно, с разгоном;
+        // мышь подвели — быстро и с торможением, чтобы место под курсором освободилось сразу
+        Anim.StopSlide(this, TopProperty);   // ещё въезжали — останавливаемся
+        Anim.To(Body, OpacityProperty, 0, fast ? 100 : 200);
+        Anim.CollapseWindow(this, Body, keepBottom: slide > 0, fast ? 150 : 260,
+            done: () => Dispatcher.BeginInvoke(Close), accelerate: !fast);
     }
 
     public static void Pop()

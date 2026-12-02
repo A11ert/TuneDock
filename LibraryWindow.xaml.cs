@@ -34,7 +34,7 @@ public partial class LibraryWindow : Window
             if (closingAnimated) return;   // окно уже закрывается — не перебиваем анимацию закрытия, иначе Close не вызовется
             var top = TargetTop();
             Top = top + 20;
-            Anim.To(this, TopProperty, top, 220);
+            Anim.SlideWindow(this, TopProperty, top, 220);   // покадрово: анимация WPF двигала окно рывками
             Anim.To(Body, OpacityProperty, 1, 200);
             shown = true;
         };
@@ -42,7 +42,7 @@ public partial class LibraryWindow : Window
         SizeChanged += (_, _) =>
         {
             if (!shown || closingAnimated) return;
-            BeginAnimation(TopProperty, null);
+            Anim.StopSlide(this, TopProperty);
             Top = TargetTop();
         };
 
@@ -99,16 +99,23 @@ public partial class LibraryWindow : Window
         if (cached != null) foreach (var p in cached) playlists.Add(p.Url.EndsWith("list=LM") ? p with { Name = Loc.T("LikedMusic") } : p);
     }
 
-    // Закрытие: сначала уезжаем вниз и гаснем, потом закрываемся по-настоящему
+    // Закрытие: содержимое гаснет, а окно «сворачивается» к плееру (стекло окна прозрачным не делается — раньше
+    // пустая плитка доезжала вниз и пропадала рывком), потом закрываемся по-настоящему
+    bool collapsed;   // сворачивание закончилось — теперь закрываемся по-настоящему
+
     protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
     {
-        if (closingAnimated || PlayerWindow.Quitting) return;
-        e.Cancel = true;
+        if (collapsed || PlayerWindow.Quitting) return;
+        e.Cancel = true;   // и второе закрытие (Esc, клик мимо) посреди сворачивания ждёт его конца, а не обрывает
+        if (closingAnimated) return;
         closingAnimated = true;
-        Anim.To(Body, OpacityProperty, 0, 140);
+        Anim.StopSlide(this, TopProperty);   // ещё въезжали — останавливаемся там, где окно видно
+        Anim.To(Body, OpacityProperty, 0, 120);
         // Закрываем уже после OnClosing (при выключенных анимациях done вызывается сразу, а Close внутри OnClosing
-        // роняет WPF) и только один раз (окно могли уже закрыть, пока шла анимация)
-        Anim.To(this, TopProperty, Top + 16, 160, done: () => Dispatcher.BeginInvoke(() => { if (!closed) Close(); }));
+        // роняет WPF) и только один раз (окно могли уже закрыть, пока шла анимация).
+        // Окно над плеером — сворачиваемся вниз, к нему; под плеером — вверх
+        Anim.CollapseWindow(this, Body, keepBottom: Top < anchor.Top, 200,
+            done: () => Dispatcher.BeginInvoke(() => { collapsed = true; if (!closed) Close(); }));
     }
 
     bool quietRows;   // список уже был на экране — при обновлении строки не появляются заново

@@ -51,17 +51,20 @@ static class Anim
         ((IAnimatable)obj).BeginAnimation(prop, anim);
     }
 
-    // Плавно двигаем окно по вертикали. Обычная анимация WPF для Window.Top шла рывками: окно проскакивало весь путь
-    // за 4–5 кадров и потом стояло. Здесь положение считаем перед каждым кадром экрана (Rendering) по настоящему времени.
-    // accelerate — разгон (уезжаем), иначе торможение в конце (приезжаем)
-    static readonly ConditionalWeakTable<Window, EventHandler> slides = new();
+    // Плавно двигаем окно (Window.TopProperty или Window.LeftProperty). Обычная анимация WPF для Top/Left шла рывками:
+    // окно проскакивало весь путь за 4–5 кадров и потом стояло. Здесь положение считаем перед каждым кадром экрана
+    // (Rendering) по настоящему времени. Пока окно едет, Rendering приходит часто (сдвиг окна сам вызывает перерисовку) —
+    // это ~2 мс работы на шаг и только на 0,2 с, зато движение самое плавное (с ограничением частоты под мышью было 30 кадров).
+    // accelerate — разгон (уезжаем), иначе торможение в конце (приезжаем).
+    // Новое движение того же свойства отменяет прошлое (его done не вызывается) — как у Anim.To
+    static readonly ConditionalWeakTable<Window, Dictionary<DependencyProperty, EventHandler>> slides = new();
 
-    public static void SlideWindow(Window w, double toTop, int ms, bool accelerate = false, Action? done = null)
+    public static void SlideWindow(Window w, DependencyProperty prop, double to, int ms, bool accelerate = false, Action? done = null)
     {
-        if (slides.TryGetValue(w, out var old)) { CompositionTarget.Rendering -= old; slides.Remove(w); }   // прошлое движение этого окна отменяем
-        if (Speed == 0) { w.Top = toTop; done?.Invoke(); return; }   // анимации выключены — сразу на место
+        StopSlide(w, prop);
+        if (Speed == 0) { w.SetValue(prop, to); done?.Invoke(); return; }   // анимации выключены — сразу на место
 
-        var from = w.Top;
+        var from = (double)w.GetValue(prop);
         var total = ms * Speed;
         var clock = System.Diagnostics.Stopwatch.StartNew();
         EventHandler tick = null!;
@@ -69,13 +72,69 @@ static class Anim
         {
             var t = Math.Min(1, clock.Elapsed.TotalMilliseconds / total);
             var k = accelerate ? t * t * t : 1 - Math.Pow(1 - t, 3);   // кубическая кривая, как у остальных анимаций
-            w.Top = from + (toTop - from) * k;
+            w.SetValue(prop, from + (to - from) * k);
             if (t < 1) return;
-            CompositionTarget.Rendering -= tick;
-            slides.Remove(w);
+            StopSlide(w, prop);
             done?.Invoke();
         };
-        slides.AddOrUpdate(w, tick);
+        if (!slides.TryGetValue(w, out var map))
+        {
+            slides.Add(w, map = new());
+            // Окно закрыли посреди движения — WPF спокойно принимает Top/Left и у закрытого окна, поэтому останавливаем сами
+            w.Closed += (_, _) => { foreach (var p in map.Keys.ToList()) StopSlide(w, p); };
+        }
+        map[prop] = tick;
+        CompositionTarget.Rendering += tick;
+    }
+
+    // Остановить движение окна на месте (например, его начали тащить мышью или поставили куда-то сразу)
+    public static void StopSlide(Window w, DependencyProperty prop)
+    {
+        w.BeginAnimation(prop, null);   // и старую анимацию WPF, если она была
+        if (slides.TryGetValue(w, out var map) && map.Remove(prop, out var old)) CompositionTarget.Rendering -= old;
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool IsWindow(IntPtr hwnd);
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool GetWindowRect(IntPtr hwnd, out WinRect r);
+    struct WinRect { public int Left, Top, Right, Bottom; }
+
+    // Закрытие окна со стеклом (Mica/Acrylic): стекло нельзя сделать прозрачным, и пустая плитка пропадала рывком.
+    // Поэтому окно «сворачивается»: высота уходит в ноль к краю keepBottom (нижнему) или к верхнему —
+    // с разгоном (accelerate) или, если надо быстро освободить место под мышью, с торможением.
+    // Положение и высоту меняем одним вызовом Windows, чтобы край не дрожал. content — содержимое окна:
+    // его высоту закрепляем, чтобы окно его просто обрезало, а не раскладывало заново на каждом кадре
+    public static void CollapseWindow(Window w, FrameworkElement content, bool keepBottom, int ms, Action done, bool accelerate = true)
+    {
+        var hwnd = new System.Windows.Interop.WindowInteropHelper(w).Handle;
+        if (Speed == 0 || hwnd == IntPtr.Zero || !GetWindowRect(hwnd, out var r)) { done(); return; }
+        content.Height = content.ActualHeight;
+        content.VerticalAlignment = keepBottom ? VerticalAlignment.Bottom : VerticalAlignment.Top;   // видна часть у края, к которому сворачиваемся
+        w.SizeToContent = SizeToContent.Manual;   // дальше высоту задаём мы, а не содержимое
+        var total = ms * Speed;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var busy = false;
+        EventHandler tick = null!;
+        tick = (_, _) =>
+        {
+            // Смена высоты сразу перерисовывает окно, и Rendering приходит снова — изнутри SetWindowPos.
+            // Такой вложенный вызов пропускаем, иначе вызовы шли цепочкой и done срабатывал дважды
+            if (busy) return;
+            if (!IsWindow(hwnd)) { CompositionTarget.Rendering -= tick; return; }   // окно уже уничтожено — нечего сворачивать
+            var t = Math.Min(1, clock.Elapsed.TotalMilliseconds / total);
+            var k = accelerate ? t * t * t : 1 - Math.Pow(1 - t, 3);
+            var h = Math.Max(1, (int)Math.Round((r.Bottom - r.Top) * (1 - k)));
+            if (t >= 1) CompositionTarget.Rendering -= tick;   // последний шаг — отписываемся заранее, done будет ровно один раз
+            const uint NoZOrder = 0x0004, NoActivate = 0x0010;
+            busy = true;
+            try { SetWindowPos(hwnd, IntPtr.Zero, r.Left, keepBottom ? r.Bottom - h : r.Top, r.Right - r.Left, h, NoZOrder | NoActivate); }
+            finally { busy = false; }
+            if (t >= 1) done();
+        };
         CompositionTarget.Rendering += tick;
     }
 

@@ -90,7 +90,7 @@ public partial class MiniWindow : Window
                 taskbarLost = true;
                 dock = Side.None;   // панели снизу больше нет — снова мини-плеер (в файл не пишем: как в LoadPos, при следующем запуске виджет вернётся)
                 ApplySize();
-                BeginAnimation(LeftProperty, null);
+                Anim.StopSlide(this, LeftProperty);
                 Left = WantedLeft();   // сразу на место, а не лететь из-за экрана
                 return;
             }
@@ -262,7 +262,7 @@ public partial class MiniWindow : Window
 
         if (target is double t && Math.Abs(t - want) < 0.5) return;
         target = want;
-        Anim.To(this, LeftProperty, want, hide ? 300 : 220, done: () =>
+        Anim.SlideWindow(this, LeftProperty, want, hide ? 300 : 220, accelerate: hide, done: () =>   // покадрово (анимация WPF шла рывками); уезжаем с разгоном
         {
             if (hide) { gone = true; Visibility = Visibility.Hidden; }   // уехало за экран — прячем совсем
             if (inWall && target == want) SetTucked(true);                // заехало в стену до конца — анимации выключаем
@@ -404,7 +404,7 @@ public partial class MiniWindow : Window
             bar.ShowTrack();
             // Мини-плеер убираем за экран. Visibility до первого показа не трогаем:
             // иначе Windows его так и не покажет и не запустится чтение «что играет» и значок в трее
-            BeginAnimation(LeftProperty, null);
+            Anim.StopSlide(this, LeftProperty);
             Left = -20000;
             if (IsLoaded) Visibility = Visibility.Hidden;
         }
@@ -449,7 +449,7 @@ public partial class MiniWindow : Window
     {
         // Останавливаем выезд/заезд, чтобы окно тащилось с того места, где его видно
         var now = Left;
-        BeginAnimation(LeftProperty, null);
+        Anim.StopSlide(this, LeftProperty);
         Left = now;
 
         var before = new Point(Left, Top);
@@ -502,7 +502,7 @@ public partial class MiniWindow : Window
         homeLeft = Math.Clamp(p.X, a.Left, a.Right - 310);
         homeTop = Math.Clamp(p.Y - 80, a.Top, a.Bottom - 120);
         ApplySize();
-        BeginAnimation(LeftProperty, null);
+        Anim.StopSlide(this, LeftProperty);
         Left = homeLeft;
         SavePos();
     }
