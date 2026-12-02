@@ -1,8 +1,6 @@
 ﻿<p align="center">
-  <img src="TuneDock.ico" width="96" alt="TuneDock icon">
+  <img src="docs/promo.png" alt="TuneDock — change how it looks, know what's playing, songs from your playlists, detailed configuration">
 </p>
-
-<h1 align="center">TuneDock</h1>
 
 <p align="center">
   An always-on-top mini player for Windows 11 that shows what's playing in any app, docks to the screen edge or taskbar,
@@ -12,15 +10,7 @@
 <p align="center"><a href="#на-русском">Русский</a></p>
 
 <p align="center">
-  <img src="docs/mini.png" width="514" alt="Mini player">
-  &nbsp;
-  <img src="docs/library.png" width="300" alt="Playlists and songs, with the taskbar widget below">
-</p>
-
-<p align="center">
   <img src="docs/taskbar.png" width="423" alt="Taskbar widget">
-  &nbsp;
-  <img src="docs/toast.png" width="320" alt="Track change notification">
 </p>
 
 ## Features
