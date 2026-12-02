@@ -64,13 +64,16 @@ public partial class App : Application
         catch { }   // не вышло записать — не страшно
     }
 
-    // Поломка отрисовки WPF: нехватка памяти под отрисовку окна (OutOfMemoryException из HwndTarget)
-    // или падение потока отрисовки (UCEERR_RENDERTHREADFAILURE = 0x88980406)
+    // Поломка отрисовки WPF: нехватка памяти под отрисовку окна (OutOfMemoryException из HwndTarget),
+    // падение потока отрисовки (UCEERR_RENDERTHREADFAILURE = 0x88980406) или его вариант
+    // «An unspecified error occurred on the render thread» из канала отрисовки (DUCE)
     static bool IsRenderFailure(Exception e) =>
         e is OutOfMemoryException
         || (uint)e.HResult == 0x88980406
         || e.StackTrace?.Contains("System.Windows.Interop.HwndTarget") == true
-        || e.StackTrace?.Contains("System.Windows.Media.MediaContext") == true;
+        || e.StackTrace?.Contains("System.Windows.Media.MediaContext") == true
+        || e.StackTrace?.Contains("System.Windows.Media.Composition.DUCE") == true
+        || e.Message.Contains("render thread", StringComparison.OrdinalIgnoreCase);
 
     static bool restarting;
 
