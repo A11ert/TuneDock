@@ -29,12 +29,20 @@ static class Fullscreen
         if (fg == IntPtr.Zero || fg == GetShellWindow()) return false;
         var cls = new StringBuilder(64);
         GetClassName(fg, cls, 64);
-        // рабочий стол и окна Alt+Tab / Win+Tab (Windows 11 и Windows 10) — они тоже на весь экран, но это не игра
-        if (cls.ToString() is "WorkerW" or "Progman" or "XamlExplorerHostIslandWindow" or "MultitaskingViewFrame") return false;
+        // рабочий стол, окна Alt+Tab / Win+Tab (Windows 11 и Windows 10) и системные панели Windows (эмодзи,
+        // экранная клавиатура, «Пуск», поиск — CoreWindow) — они тоже на весь экран, но это не игра
+        if (cls.ToString() is "WorkerW" or "Progman" or "XamlExplorerHostIslandWindow" or "MultitaskingViewFrame"
+            or "Windows.UI.Core.CoreWindow") return false;
 
         // окно с заголовком — это обычное окно, не игра
         const int Caption = 0x00C00000;   // WS_CAPTION; -16 = GWL_STYLE
         if ((GetWindowLong(fg, -16) & Caption) == Caption) return false;
+
+        // Прозрачные слои поверх экрана (оверлей NVIDIA и т.п.) тоже без рамки и на весь экран, и иногда на миг
+        // становятся активными — виджет из-за этого прятался на полсекунды. У них есть флаг «окно-инструмент»,
+        // «не становится активным» или «пропускает клики сквозь себя»; у игр таких флагов нет. -20 = GWL_EXSTYLE
+        const int ToolWindow = 0x00000080, ClickThrough = 0x00000020, NoActivate = 0x08000000;
+        if ((GetWindowLong(fg, -20) & (ToolWindow | ClickThrough | NoActivate)) != 0) return false;
 
         // На весь экран — окно ровно совпадает с монитором (игры, видео в браузере на весь экран).
         // Обычное развёрнутое окно заходит за края на несколько пикселей рамки — его не считаем

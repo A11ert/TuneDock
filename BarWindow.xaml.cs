@@ -50,16 +50,12 @@ public partial class BarWindow : Window
 
         // Windows поднимает панель задач над нами при каждой смене активного окна (открыли Edge, развернули окно,
         // кликнули по значку) — таймер в 300 мс не успевал, и виджет на 0,1–0,3 с пропадал («мерцал»).
-        // Поэтому просим Windows сразу сообщать о смене активного окна и поднимаемся в тот же миг,
-        // и ещё пару раз чуть позже: Проводник иногда поднимает панель с задержкой
+        // Поэтому просим Windows сразу сообщать о смене активного окна и поднимаемся в тот же миг.
+        // Проводник поднимает панель ещё раз-другой уже после этого сообщения (запись показала 40–60 мс под панелью),
+        // поэтому следующие 0,25 с поднимаемся на каждом кадре экрана
         onForeground = (_, _, _, _, _, _, _) => RaiseSoon();
         hook = SetWinEventHook(ForegroundEvent, ForegroundEvent, IntPtr.Zero, onForeground, 0, 0, OutOfContext | SkipOwnProcess);
-        raiseAgain.Tick += (_, _) =>
-        {
-            if (IsVisible) Glass.BringToTop(this);
-            if (++raises >= 3) raiseAgain.Stop();   // ~50, 100 и 150 мс после смены окна
-        };
-        Closed += (_, _) => { if (hook != IntPtr.Zero) UnhookWinEvent(hook); raiseAgain.Stop(); };
+        Closed += (_, _) => { if (hook != IntPtr.Zero) UnhookWinEvent(hook); CompositionTarget.Rendering -= RaiseEveryFrame; };
     }
 
     delegate void WinEventProc(IntPtr hook, uint ev, IntPtr hwnd, int obj, int child, uint thread, uint time);
@@ -69,16 +65,23 @@ public partial class BarWindow : Window
     const uint OutOfContext = 0x0000, SkipOwnProcess = 0x0002;  // сообщения приходят в наш UI-поток; свои окна не считаем
     readonly WinEventProc onForeground;   // держим ссылку: иначе сборщик мусора удалит делегат, и Windows вызовет пустоту
     readonly IntPtr hook;
-    readonly DispatcherTimer raiseAgain = new() { Interval = TimeSpan.FromMilliseconds(50) };
-    int raises;
+    DateTime raiseUntil;                  // до какого времени поднимаемся на каждом кадре
+    bool raising;
 
     void RaiseSoon()
     {
         if (!IsVisible) return;
         Glass.BringToTop(this);
-        raises = 0;
-        raiseAgain.Stop();
-        raiseAgain.Start();
+        raiseUntil = DateTime.Now.AddMilliseconds(250);
+        if (!raising) { raising = true; CompositionTarget.Rendering += RaiseEveryFrame; }
+    }
+
+    void RaiseEveryFrame(object? s, EventArgs e)
+    {
+        if (IsVisible) Glass.BringToTop(this);
+        if (DateTime.Now < raiseUntil) return;
+        CompositionTarget.Rendering -= RaiseEveryFrame;   // 0,25 с прошло — дальше хватает обычного таймера
+        raising = false;
     }
 
     bool? shownLight;   // какая тема панели задач уже показана
