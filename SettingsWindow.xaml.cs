@@ -53,14 +53,15 @@ public partial class SettingsWindow : Window
                     break;
 
                 case Slider sl when sl.Tag is string tag:      // "Имя" — число
+                    var label = FindName(tag + "Value") as TextBlock;
                     syncers.Add(() =>
                     {
                         sl.Value = Convert.ToDouble(Settings.Get(tag));
-                        TintValue.Text = $"{sl.Value:0}%";   // если значение то же (например 0), ValueChanged не сработает — подпись ставим сами
+                        if (label != null) label.Text = $"{sl.Value:0}%";   // если значение то же (например 0), ValueChanged не сработает — подпись ставим сами
                     });
                     sl.ValueChanged += (_, e) =>
                     {
-                        TintValue.Text = $"{e.NewValue:0}%";
+                        if (label != null) label.Text = $"{e.NewValue:0}%";
                         var v = (int)Math.Round(e.NewValue);
                         // целое число не поменялось — не сохраняем и не перерисовываем все окна заново
                         if (!syncing && v != Convert.ToInt32(Settings.Get(tag))) Settings.Set(tag, v);

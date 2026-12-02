@@ -24,9 +24,9 @@ public partial class MiniWindow : Window
 
     LibraryWindow? library;
     BarWindow? bar;            // виджет в панели задач (есть, только когда плеер «в панели»)
-    DateTime libraryClosedAt, mouseNearAt;
+    long libraryClosedAtTick = -10_000, mouseNearAtTick = -10_000;
     bool userHidden, dragging, gone, fullscreen, fullscreenRaw;
-    DateTime? noFullscreenSince;   // с какого момента игры на весь экран нет (для плавного возвращения)
+    long? noFullscreenSinceTick;   // с какого момента игры на весь экран нет (для плавного возвращения)
     bool tucked;               // спрятан в стене (торчит 6 px) — анимаций там не видно, не тратим на них кадры
     Side dock;                 // свободно / в стене / в панели задач
     double homeLeft, homeTop;  // где стоит, если свободно
@@ -68,6 +68,9 @@ public partial class MiniWindow : Window
         Media.Changed += () => Dispatcher.Invoke(ShowTrack);
         Media.TrackChanged += () => Dispatcher.Invoke(OnTrackChanged);
         marqueeKey = MarqueeKey();
+        Action onTheme = ShowBackground;
+        Theme.Changed += onTheme;
+        Closed += (_, _) => Theme.Changed -= onTheme;
         Settings.Changed += () =>
         {
             ApplySize();
@@ -111,7 +114,7 @@ public partial class MiniWindow : Window
         };
         Loaded += async (_, _) =>
         {
-            Tray.Start(ShowLibrary, () => userHidden = !userHidden, Exit);
+            Tray.Start(ShowLibrary, ToggleHidden, Exit);
             ShowTrack();   // сразу «ничего не играет», даже если служба Windows ответит не скоро (или никогда)
             await Media.Start();
         };
@@ -131,7 +134,7 @@ public partial class MiniWindow : Window
             if (shownTrack == null) SetTexts();
             else Anim.SwapText(TextColumn, SetTexts);
             shownTrack = track;
-            trackAt = DateTime.Now;
+            trackAtTick = Environment.TickCount64;
             _ = RecheckBackground();   // у песни без обложки событий может больше не быть — проверим фон сами
         }
         // Пауза — строка встаёт в начало и стоит (иначе крутилась бы вечно и грузила процессор), снова играет — бежит
@@ -207,7 +210,7 @@ public partial class MiniWindow : Window
 
     void UpdateProgress()
     {
-        var part = Media.Duration > TimeSpan.Zero ? Media.Position / Media.Duration : 0;
+        var part = Media.Duration > TimeSpan.Zero ? Math.Clamp(Media.Position / Media.Duration, 0, 1) : 0;
         Progress.Width = ProgressTrack.ActualWidth * part;
         // Пока ползунок тянут или по нему кликнули (кнопка мыши ещё зажата) — не дёргаем его,
         // иначе клик по полоске перематывал бы обратно на текущее место
@@ -217,6 +220,22 @@ public partial class MiniWindow : Window
             PositionText.Text = Time(Media.Position);
             DurationText.Text = Time(Media.Duration);
         }
+    }
+
+    void ToggleHidden()
+    {
+        userHidden = !userHidden;
+        if (dock == Side.Taskbar && bar != null)
+        {
+            var show = !userHidden && !fullscreen;
+            if (show)
+            {
+                if (bar.Place()) bar.Visibility = Visibility.Visible;
+            }
+            else bar.Visibility = Visibility.Hidden;
+            return;
+        }
+        UpdateMiniVisibility();
     }
 
     void Tick()
@@ -229,9 +248,9 @@ public partial class MiniWindow : Window
             fullscreenRaw = Fullscreen.IsActive();
             // Прячемся сразу, а показываемся, только когда игры на весь экран нет уже 0,4 с подряд:
             // при выходе из игры Windows ещё мгновение «дёргает» её окно, и виджет мелькал
-            if (fullscreenRaw) noFullscreenSince = null;
-            else noFullscreenSince ??= DateTime.Now;
-            var calm = noFullscreenSince != null && DateTime.Now - noFullscreenSince >= TimeSpan.FromMilliseconds(400);
+            if (fullscreenRaw) noFullscreenSinceTick = null;
+            else noFullscreenSinceTick ??= Environment.TickCount64;
+            var calm = noFullscreenSinceTick != null && Environment.TickCount64 - noFullscreenSinceTick.Value >= 400;
             fullscreen = Settings.Current.HideInFullscreen && (fullscreenRaw || (fullscreen && !calm));
         }
         if (dragging) return;
@@ -242,15 +261,24 @@ public partial class MiniWindow : Window
             SetTucked(false);
             Visibility = Visibility.Hidden;
             var show = !userHidden && !fullscreen;
-            if (show && !bar.IsVisible) bar.Place();   // вернулись из игры / из трея — сначала на место: значки могли сдвинуться, пока нас не было
-            bar.Visibility = show ? Visibility.Visible : Visibility.Hidden;
+            if (show)
+            {
+                // вернулись из игры / из трея — сначала на место: значки могли сдвинуться, пока нас не было
+                if (!bar.IsVisible && bar.Place()) bar.Visibility = Visibility.Visible;
+            }
+            else bar.Visibility = Visibility.Hidden;
             // пока тащат — не трогаем; спрятан — панель задач опрашиваем реже (раз в 5 с, а не 1,5): в игре это лишняя работа,
             // но значки должны быть свежими, когда виджет вернётся
             if (!bar.Dragging && (bar.IsVisible ? ticks % 30 == 0 : ticks % 100 == 0)) bar.Place();
             return;
         }
 
-        // Возвращаемся после игры: сначала делаем окно видимым, потом въезжаем
+        UpdateMiniVisibility();
+    }
+
+    void UpdateMiniVisibility()
+    {
+        // Возвращаемся после игры или из трея: сначала делаем окно видимым, потом въезжаем
         var hide = userHidden || fullscreen;
         if (!hide && gone) { gone = false; Visibility = Visibility.Visible; }
 
@@ -281,8 +309,8 @@ public partial class MiniWindow : Window
         if (dock == Side.None) return Math.Clamp(homeLeft, a.Left, Math.Max(a.Left, a.Right - Width));   // большой размер / меньший экран — поджимаем только показ
 
         // В стене: мышь рядом (или открыты плейлисты) — выезжаем, ушла — через полсекунды заезжаем обратно
-        if (MouseNear()) mouseNearAt = DateTime.Now;
-        var peek = library != null || DateTime.Now - mouseNearAt < TimeSpan.FromMilliseconds(500);
+        if (MouseNear()) mouseNearAtTick = Environment.TickCount64;
+        var peek = library != null || Environment.TickCount64 - mouseNearAtTick < 500;
         return dock == Side.Right
             ? (peek ? a.Right - Width : a.Right - Peek)
             : (peek ? a.Left : a.Left - Width + Peek);
@@ -320,9 +348,11 @@ public partial class MiniWindow : Window
     void ShowBackground()
     {
         var style = Settings.Current.MiniBackground;
+        var software = App.SoftwareRendering;
+        if (software && BgBlur.Radius > 30) BgBlur.Radius = style == 2 ? 30 : 20;
         // Новая песня, а её обложка ещё не пришла — до 6 с оставляем прошлый фон, чтобы он не пропадал на секунду
         if (style != 0 && Media.Cover == null && Media.HasPlayer && style == shownBgStyle && BgLayer.Visibility == Visibility.Visible
-            && DateTime.Now - trackAt < TimeSpan.FromSeconds(6)) return;
+            && Environment.TickCount64 - trackAtTick < 6000) return;
         if (style == 0 || Media.Cover == null)
         {
             BgLayer.BeginAnimation(OpacityProperty, null);   // фон гас ради новой обложки — отменяем, иначе он вернёт картинку в спрятанный слой
@@ -330,10 +360,11 @@ public partial class MiniWindow : Window
             BgArt.Source = null;
             return;
         }
-        // та же обложка и тот же стиль — ничего не делаем (ShowTrack вызывается и на паузу, и на смену времени).
+        // та же обложка, стиль и режим рендера — ничего не делаем (ShowTrack вызывается и на паузу, и на смену времени).
         // Сравниваем с bgCover, а не с BgArt.Source: пока старый фон гаснет, в картинке ещё старая обложка
-        if (Media.Cover == bgCover && style == shownBgStyle && BgLayer.Visibility == Visibility.Visible) return;
+        if (Media.Cover == bgCover && style == shownBgStyle && software == shownBgSoftware && BgLayer.Visibility == Visibility.Visible) return;
         shownBgStyle = style;
+        shownBgSoftware = software;
         var cover = bgCover = Media.Cover;
         var opacity = style switch { 2 => 0.8, 3 => 0.3, _ => 1.0 };
 
@@ -344,7 +375,7 @@ public partial class MiniWindow : Window
         {
             BgArt.Stretch = style == 2 ? System.Windows.Media.Stretch.Fill : System.Windows.Media.Stretch.UniformToFill;
             BgScale.ScaleX = BgScale.ScaleY = style == 2 ? 1.8 : 1.2;
-            BgBlur.Radius = style == 2 ? 200 : 50;
+            BgBlur.Radius = software ? (style == 2 ? 30 : 20) : (style == 2 ? 200 : 50);
             BgArt.OpacityMask = style == 1 ? EdgeFade : null;
             BgArt.Opacity = opacity;
             BgArt.Source = cover;
@@ -355,17 +386,29 @@ public partial class MiniWindow : Window
         else { BgLayer.Visibility = Visibility.Visible; BgLayer.Opacity = 0; Swap(); }
     }
 
+    public void RefreshVisuals()
+    {
+        BgBlur.Radius = App.SoftwareRendering ? (Settings.Current.MiniBackground == 2 ? 30 : 20) : (Settings.Current.MiniBackground == 2 ? 200 : 50);
+        BgLayer.CacheMode = null;
+        BgLayer.CacheMode = new System.Windows.Media.BitmapCache();
+        shownBgStyle = 0;
+        ShowBackground();
+        InvalidateVisual();
+    }
+
     // Через 6 с смотрим на фон ещё раз: у новой песни так и нет обложки — убираем фон прошлой
     async Task RecheckBackground()
     {
         await Task.Delay(6100);   // await в UI-потоке — и продолжение в UI-потоке, WPF трогать можно
+        if (PlayerWindow.Quitting) return;
         ShowBackground();
         bar?.ShowTrack();         // и фон виджета в панели задач: там тот же предел 6 с
     }
 
     int shownBgStyle;   // какой стиль фона уже на экране
+    bool shownBgSoftware;
     System.Windows.Media.Imaging.BitmapImage? bgCover;   // какая обложка на фоне (или уже проявляется вместо старой)
-    DateTime trackAt;   // когда началась показанная песня — прошлый фон держим не дольше 6 с
+    long trackAtTick;   // когда началась показанная песня — прошлый фон держим не дольше 6 с
 
     // Маска «края растворяются»: в центре обложка видна целиком, к краям — исчезает
     static readonly System.Windows.Media.Brush EdgeFade = MakeEdgeFade();
@@ -399,8 +442,8 @@ public partial class MiniWindow : Window
                 bar.PulledOut += PullOutOfTaskbar;
             }
             bar.CustomLeft = barLeft;
-            if (!userHidden && !fullscreen) bar.Show();   // в игре / спрятан через трей — не мигаем, покажет Tick
-            bar.Place();
+            if (bar.Place() && !userHidden && !fullscreen) bar.Show();   // в игре / спрятан через трей — не мигаем, покажет Tick
+            else bar.Hide();
             bar.ShowTrack();
             // Мини-плеер убираем за экран. Visibility до первого показа не трогаем:
             // иначе Windows его так и не покажет и не запустится чтение «что играет» и значок в трее
@@ -490,7 +533,7 @@ public partial class MiniWindow : Window
         }
         ApplySize();
         Left = WantedLeft();
-        mouseNearAt = DateTime.Now;   // не прячемся мгновенно — даём убрать мышь
+        mouseNearAtTick = Environment.TickCount64;   // не прячемся мгновенно — даём убрать мышь
         SavePos();
     }
 
@@ -518,11 +561,11 @@ public partial class MiniWindow : Window
     {
         if (library != null) { library.Activate(); return; }
         // Клик по значку в трее сначала сам закрывает окно (оно теряет фокус) — не открываем его тут же снова
-        if (DateTime.Now - libraryClosedAt < TimeSpan.FromMilliseconds(400)) return;
+        if (Environment.TickCount64 - libraryClosedAtTick < 400) return;
 
         // Плейлисты открываются над тем, что сейчас на экране: виджетом в панели задач или мини-плеером
         library = new LibraryWindow(dock == Side.Taskbar && bar != null ? bar : this);
-        library.Closed += (_, _) => { library = null; libraryClosedAt = DateTime.Now; };
+        library.Closed += (_, _) => { library = null; libraryClosedAtTick = Environment.TickCount64; };
         library.Show();
         library.Activate();
     }

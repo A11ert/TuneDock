@@ -389,14 +389,38 @@ public partial class LibraryWindow : Window
     void MarkNow()
     {
         if (TrackList.ItemsSource is not List<Track> tracks) return;
-        // читаем один раз (Media меняет название из фонового потока); «Ничего не играет»/«Без названия» — не песня, не подсвечиваем
+        // читаем один раз (Media меняет данные из фонового потока); «Ничего не играет»/«Без названия» — не песня, не подсвечиваем
         var title = Media.HasPlayer && Media.Title != Loc.T("Untitled") ? Media.Title : "";
-        // сначала точное совпадение; «содержит» — только если точного нет (иначе горели «Stay» и «Stay With Me» сразу)
-        var exact = tracks.Any(t => string.Equals(t.Title, title, StringComparison.OrdinalIgnoreCase));
-        foreach (var t in tracks)
-            t.IsNow = title != "" && (exact
-                ? string.Equals(t.Title, title, StringComparison.OrdinalIgnoreCase)
-                : title.Length > 3 && t.Title.Contains(title, StringComparison.OrdinalIgnoreCase));
+        var artist = title != "" ? Media.Artist : "";
+        if (title == "")
+        {
+            foreach (var t in tracks) t.IsNow = false;
+            return;
+        }
+
+        static bool Eq(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+        bool HasArtist(Track t) => !string.IsNullOrEmpty(artist) && (Eq(t.Artist, artist)
+            || (artist.Length > 2 && t.Artist.Contains(artist, StringComparison.OrdinalIgnoreCase))
+            || (t.Artist.Length > 2 && artist.Contains(t.Artist, StringComparison.OrdinalIgnoreCase)));
+
+        // Сначала точное совпадение по названию + исполнителю, затем только по названию, и лишь потом «содержит»
+        Func<Track, bool>? match = null;
+        if (!string.IsNullOrEmpty(artist))
+        {
+            if (tracks.Any(t => Eq(t.Title, title) && Eq(t.Artist, artist)))
+                match = t => Eq(t.Title, title) && Eq(t.Artist, artist);
+            else if (tracks.Any(t => Eq(t.Title, title) && HasArtist(t)))
+                match = t => Eq(t.Title, title) && HasArtist(t);
+        }
+        match ??= tracks.Any(t => Eq(t.Title, title))
+            ? t => Eq(t.Title, title)
+            : title.Length > 3
+                ? (!string.IsNullOrEmpty(artist) && tracks.Any(t => t.Title.Contains(title, StringComparison.OrdinalIgnoreCase) && HasArtist(t))
+                    ? t => t.Title.Contains(title, StringComparison.OrdinalIgnoreCase) && HasArtist(t)
+                    : t => t.Title.Contains(title, StringComparison.OrdinalIgnoreCase))
+                : null;
+
+        foreach (var t in tracks) t.IsNow = match != null && match(t);
     }
 
     void OnTrackLoaded(object s, RoutedEventArgs e)

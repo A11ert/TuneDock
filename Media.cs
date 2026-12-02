@@ -24,7 +24,7 @@ static class Media
     public static TimeSpan Duration { get; private set; }
     public static bool CanSeek { get; private set; }
     static TimeSpan position;
-    static DateTimeOffset positionAt;
+    static long positionTick;
 
     // Повтор и перемешивание (умеют не все плееры — браузеры, например, нет)
     public static bool CanShuffle { get; private set; }
@@ -35,14 +35,15 @@ static class Media
     public static event Action? Changed;        // любая смена (из фонового потока)
     public static event Action? TrackChanged;   // началась другая песня
 
-    // Плеер присылает позицию редко, поэтому досчитываем сами, пока играет
+    // Плеер присылает позицию редко, поэтому досчитываем сами, пока играет (монотонные часы не боятся скачков времени)
     public static TimeSpan Position
     {
         get
         {
-            if (!IsPlaying) return position;
-            var now = position + (DateTimeOffset.Now - positionAt);
-            return now > Duration ? Duration : now;
+            if (!IsPlaying) return position < TimeSpan.Zero ? TimeSpan.Zero : position;
+            var now = position + TimeSpan.FromMilliseconds(Environment.TickCount64 - positionTick);
+            if (now < TimeSpan.Zero) return TimeSpan.Zero;
+            return Duration > TimeSpan.Zero && now > Duration ? Duration : now;
         }
     }
 
@@ -156,7 +157,8 @@ static class Media
             if (s == null)
             {
                 rawTitle = null; Source = null; Artist = ""; Cover = null; coverBytes = Array.Empty<byte>(); IsPlaying = false;
-                Duration = TimeSpan.Zero; CanSeek = CanShuffle = CanRepeat = IsEmbedded = false;
+                Duration = TimeSpan.Zero; position = TimeSpan.Zero; emptySinceTick = null;
+                CanSeek = CanShuffle = CanRepeat = IsEmbedded = false;
             }
             else
             {
@@ -168,14 +170,14 @@ static class Media
                 var hold = false;
                 if (string.IsNullOrEmpty(props.Title) && !string.IsNullOrEmpty(rawTitle))
                 {
-                    if (emptySince == null)
+                    if (emptySinceTick == null)
                     {
-                        emptySince = DateTime.Now;
+                        emptySinceTick = Environment.TickCount64;
                         _ = Task.Delay(2100).ContinueWith(_ => Refresh());   // проверим ещё раз, когда 2 с пройдут
                     }
-                    hold = DateTime.Now - emptySince < TimeSpan.FromSeconds(2);
+                    hold = Environment.TickCount64 - emptySinceTick.Value < 2000;
                 }
-                else emptySince = null;
+                else emptySinceTick = null;
 
                 if (!hold) trackChanged = await UpdateTrack(props, media);   // UpdateTrack сам говорит, началась ли новая песня
 
@@ -195,9 +197,13 @@ static class Media
 
                 var time = s.GetTimelineProperties();
                 Duration = time.EndTime - time.StartTime;
-                position = time.Position;
-                // некоторые плееры не пишут время обновления — тогда считаем «сейчас»
-                positionAt = time.LastUpdatedTime.Year > 2000 ? time.LastUpdatedTime : DateTimeOffset.Now;
+                // некоторые плееры не пишут время обновления — тогда считаем от текущего момента
+                var elapsed = IsPlaying && time.LastUpdatedTime.Year > 2000
+                    ? DateTimeOffset.Now - time.LastUpdatedTime
+                    : TimeSpan.Zero;
+                if (elapsed < TimeSpan.Zero) elapsed = TimeSpan.Zero;
+                position = time.Position + elapsed;
+                positionTick = Environment.TickCount64;
                 CanSeek = info.Controls.IsPlaybackPositionEnabled && Duration > TimeSpan.Zero;
             }
         }
@@ -208,14 +214,14 @@ static class Media
         Changed?.Invoke();
     }
 
-    static DateTime? emptySince;      // с какого момента плеер присылает «пустую» песню
+    static long? emptySinceTick;      // с какого момента плеер присылает «пустую» песню
 
     // Название, исполнитель и обложка (вызывается из Refresh, внутри gate).
     // Возвращает true, если началась другая песня — Refresh сообщит о ней после Release
     static async Task<bool> UpdateTrack(GlobalSystemMediaTransportControlsSessionMediaProperties props, bool media)
     {
         rawTitle = props.Title ?? "";
-        Artist = props.Artist;
+        Artist = props.Artist ?? "";
 
         // Новая песня: запоминаем старую обложку — браузер присылает новую на пару секунд позже
         var track = rawTitle + "|" + Artist;   // сравниваем без перевода, иначе смена языка = «новая песня»
@@ -224,7 +230,7 @@ static class Media
         if (newTrack)
         {
             staleBytes = coverBytes;
-            staleUntil = DateTime.Now.AddSeconds(5);
+            staleUntilTick = Environment.TickCount64 + 5000;
             lastTrack = track;
         }
 
@@ -243,7 +249,7 @@ static class Media
     public static string? Source { get; private set; }
 
     static byte[] coverBytes = Array.Empty<byte>(), staleBytes = Array.Empty<byte>();
-    static DateTime staleUntil;
+    static long staleUntilTick;
 
     static async Task LoadCover(Windows.Storage.Streams.IRandomAccessStreamReference? thumb)
     {
@@ -254,7 +260,8 @@ static class Media
         // Песня уже другая, а картинка ещё от прошлой — показываем пустую обложку, а не чужую.
         // На паузе браузер новую обложку не присылает вовсе, поэтому пока не играет — старую картинку чужой и считаем
         // (иначе через 5 с она «застревала» у новой песни). Минуту спустя — сдаёмся: значит, это правда тот же альбом
-        var stale = DateTime.Now < staleUntil || (!IsPlaying && DateTime.Now < staleUntil.AddSeconds(60));
+        var nowTick = Environment.TickCount64;
+        var stale = nowTick < staleUntilTick || (!IsPlaying && nowTick < staleUntilTick + 60_000);
         if (stale && staleBytes.Length > 0 && data.AsSpan().SequenceEqual(staleBytes))
         {
             Cover = null;

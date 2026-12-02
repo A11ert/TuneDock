@@ -57,12 +57,26 @@ static class YouTube
     const string Site = "https://music.youtube.com";
     const string Agent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0";
     // Cookie кладём в запрос сами (из встроенного плеера), поэтому свои cookie HttpClient не держит.
-    // Ответ просим сжатым (gzip/br): JSON YouTube Music в разы меньше — большие плейлисты грузятся быстрее
-    static readonly HttpClient http = new(new SocketsHttpHandler
+    // Ответ просим сжатым (gzip/br): JSON YouTube Music в разы меньше — большие плейлисты грузятся быстрее.
+    // При настроенном системном прокси используем обычный обработчик, иначе — быстрый перебор IPv4 → IPv6
+    static readonly HttpClient directHttp = new(new SocketsHttpHandler
     {
         UseCookies = false, ConnectCallback = Connect,
         AutomaticDecompression = System.Net.DecompressionMethods.All
     }) { Timeout = TimeSpan.FromSeconds(20) };
+
+    static readonly HttpClient proxyHttp = new(new SocketsHttpHandler
+    {
+        UseCookies = false,
+        AutomaticDecompression = System.Net.DecompressionMethods.All
+    }) { Timeout = TimeSpan.FromSeconds(20) };
+
+    static HttpClient ClientFor(Uri uri)
+    {
+        var proxy = HttpClient.DefaultProxy;
+        var via = proxy.GetProxy(uri);
+        return via != null && !via.Equals(uri) && !proxy.IsBypassed(uri) ? proxyHttp : directHttp;
+    }
 
     // Подключаемся сначала по IPv4, потом по IPv6. Бывает, что IPv6 «есть, но не работает» (роутер, провайдер):
     // браузер в таком случае быстро переключается сам, а .NET ждал бы до таймаута — и плейлисты «грузились» бы вечно
@@ -137,7 +151,8 @@ static class YouTube
         var time = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         var hash = Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes($"{time} {s.Sapisid} {Site}"))).ToLowerInvariant();
 
-        using var request = new HttpRequestMessage(HttpMethod.Post, Site + "/youtubei/v1/browse?prettyPrint=false")
+        var uri = new Uri(Site + "/youtubei/v1/browse?prettyPrint=false");
+        using var request = new HttpRequestMessage(HttpMethod.Post, uri)
         {
             Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json")
         };
@@ -151,7 +166,7 @@ static class YouTube
 
         // Ответ бывает в мегабайт: ждём и разбираем его вне UI-потока, чтобы анимации плеера не дёргались.
         // Здесь нет ничего от WPF, а LoadMyPlaylists/LoadTracks после await Browse снова продолжают в UI-потоке
-        using var response = await http.SendAsync(request).ConfigureAwait(false);
+        using var response = await ClientFor(uri).SendAsync(request).ConfigureAwait(false);
         // пока ждали ответ, вышли из аккаунта: это данные прошлого аккаунта, не сохраняем (IsSignedIn не трогаем, уже мог войти другой)
         if (s.Gen != generation) throw new NotSignedInException();
         if ((int)response.StatusCode is 401 or 403) { IsSignedIn = false; throw new NotSignedInException(); }   // вход устарел

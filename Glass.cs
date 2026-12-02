@@ -18,7 +18,11 @@ static class Glass
     public static void Apply(Window w)
     {
         var hwnd = new WindowInteropHelper(w).Handle;
-        HwndSource.FromHwnd(hwnd).CompositionTarget.BackgroundColor = Colors.Transparent;
+        if (hwnd != IntPtr.Zero && HwndSource.FromHwnd(hwnd)?.CompositionTarget is { } target)
+        {
+            target.BackgroundColor = Colors.Transparent;
+            if (App.SoftwareRendering) target.RenderMode = RenderMode.SoftwareOnly;
+        }
         Update(w);
 
         // Сменилась тема или настройки — обновляем фон и углы
@@ -32,8 +36,11 @@ static class Glass
         var hwnd = new WindowInteropHelper(w).Handle;
         if (hwnd == IntPtr.Zero) return;   // окно ещё не создано — применится в Apply
         var s = Settings.Current;
-        // Номер в настройках -> значение Windows: Mica = 2, Acrylic = 3, Mica Alt = 4, без эффекта = 1
-        Set(hwnd, Backdrop, s.Backdrop switch { 0 => 2, 2 => 4, 3 => 1, _ => 3 });
+        // Номер в настройках -> значение Windows: Mica = 2, Acrylic = 3, Mica Alt = 4, без эффекта = 1.
+        // Если прозрачность отключена в Windows, отключаем системный фон, иначе DWM рисует серую заглушку
+        var backdrop = !Theme.TransparencyEnabled() || s.Backdrop == 3 ? 1
+            : s.Backdrop switch { 0 => 2, 2 => 4, _ => 3 };
+        Set(hwnd, Backdrop, backdrop);
         // Скруглённые = 2, слегка = 3, прямые = 1
         Set(hwnd, Corners, s.Corners switch { 1 => 3, 2 => 1, _ => 2 });
         Set(hwnd, DarkMode, Theme.IsLight ? 0 : 1);
@@ -42,9 +49,35 @@ static class Glass
     [DllImport("user32.dll")]
     static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
 
-    // Поднять окно поверх всех «поверх всех» (панель задач тоже такая и может перекрыть нас)
-    public static void BringToTop(Window w) =>
-        SetWindowPos(new WindowInteropHelper(w).Handle, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0200);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern IntPtr FindWindow(string cls, string? title);
+
+    [DllImport("user32.dll")]
+    static extern IntPtr GetWindow(IntPtr hwnd, uint cmd);
+
+    // Поднять окно поверх панели задач, только если она действительно перекрыла его или потерян Topmost
+    public static void BringToTop(Window w)
+    {
+        var hwnd = new WindowInteropHelper(w).Handle;
+        if (hwnd == IntPtr.Zero) return;
+        const int ExStyle = -20, TopmostFlag = 0x0008;   // GWL_EXSTYLE, WS_EX_TOPMOST
+        const uint Prev = 3;                              // GW_HWNDPREV
+        var needsRaise = (GetWindowLong(hwnd, ExStyle) & TopmostFlag) == 0;
+        if (!needsRaise)
+        {
+            var tray = FindWindow("Shell_TrayWnd", null);
+            if (tray != IntPtr.Zero)
+            {
+                var steps = 0;
+                for (var cur = GetWindow(hwnd, Prev); cur != IntPtr.Zero && steps < 512; cur = GetWindow(cur, Prev), steps++)
+                {
+                    if (cur == tray) { needsRaise = true; break; }
+                }
+            }
+        }
+        if (!needsRaise) return;
+        SetWindowPos(hwnd, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010 | 0x0200);
+    }
 
     [DllImport("user32.dll")]
     static extern int GetWindowLong(IntPtr hwnd, int index);

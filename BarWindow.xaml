@@ -11,10 +11,10 @@
     <Grid x:Name="Root" MouseLeftButtonDown="OnDown" MouseEnter="OnEnter" MouseLeave="OnLeave" Background="#01000000">
 
         <!-- Размытая обложка вместо фона. Размытие считаем один раз на обложку, а не на каждом кадре бегущей строки -->
-        <Grid CacheMode="BitmapCache">
+        <Grid x:Name="BgLayer" CacheMode="BitmapCache">
             <Image x:Name="BgArt" Stretch="UniformToFill" Opacity="0.4">
                 <Image.Effect>
-                    <BlurEffect Radius="40"/>
+                    <BlurEffect x:Name="BgBlur" Radius="40"/>
                 </Image.Effect>
             </Image>
         </Grid>

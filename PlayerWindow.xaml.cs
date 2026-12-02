@@ -93,24 +93,29 @@ public partial class PlayerWindow : Window
     // Иногда браузер не запускает музыку сам — «пинаем» плеер через пару секунд после загрузки
     async Task KickPlay(int id)
     {
-        foreach (var wait in new[] { 2500, 3000 })
+        try
         {
-            await Task.Delay(wait);
-            if (id != playId) return;   // уже включили другое — этот пинок устарел
-            // пинаем, только если песня ещё не начиналась (а не если её поставили на паузу)
-            await Web.CoreWebView2.ExecuteScriptAsync(
-                "(() => { const v = document.querySelector('video'); if (v && v.paused && v.currentTime < 1) v.play(); })()");
+            foreach (var wait in new[] { 2500, 3000 })
+            {
+                await Task.Delay(wait);
+                if (id != playId || dead || Quitting || Web?.CoreWebView2 is not { } web) return;   // уже включили другое или плеер закрыли
+                // пинаем, только если песня ещё не начиналась (а не если её поставили на паузу)
+                await web.ExecuteScriptAsync(
+                    "(() => { const v = document.querySelector('video'); if (v && v.paused && v.currentTime < 1) v.play(); })()");
+            }
+            // Музыка пошла (или уже играла и её поставили на паузу) и окно за экраном — снова не рисуем страницу.
+            // Ещё не начиналась (медленно грузится) — проверяем снова через 5 с, пока не включат другое или не откроют окно
+            for (int i = 0; i < 24; i++)   // не дольше ~2 минут: музыка так и не пошла — дальше не опрашиваем страницу
+            {
+                if (id != playId || dead || Quitting || Web?.CoreWebView2 is not { } web) return;
+                var started = await web.ExecuteScriptAsync(
+                    "(() => { const v = document.querySelector('video'); return !!(v && (!v.paused || v.currentTime > 0)); })()");
+                if (id != playId || dead || Quitting || Left > -10000) return;   // пока ждали ответ, включили другое или открыли окно
+                if (started == "true") { HidePage(true); return; }
+                await Task.Delay(5000);
+            }
         }
-        // Музыка пошла (или уже играла и её поставили на паузу) и окно за экраном — снова не рисуем страницу.
-        // Ещё не начиналась (медленно грузится) — проверяем снова через 5 с, пока не включат другое или не откроют окно
-        for (int i = 0; i < 24; i++)   // не дольше ~2 минут: музыка так и не пошла — дальше не опрашиваем страницу
-        {
-            var started = await Web.CoreWebView2.ExecuteScriptAsync(
-                "(() => { const v = document.querySelector('video'); return !!(v && (!v.paused || v.currentTime > 0)); })()");
-            if (id != playId || Left > -10000) return;   // пока ждали ответ, включили другое или открыли окно
-            if (started == "true") { HidePage(true); return; }
-            await Task.Delay(5000);
-        }
+        catch { }   // окно или WebView2 закрылись во время ожидания
     }
 
     bool dead;   // WebView2 не запустился или его процесс браузера закрылся — это окно выбрасываем
@@ -213,7 +218,7 @@ public partial class PlayerWindow : Window
             _ = p.KickPlay(id);
             return;
         }
-        if (id != playId) return;   // пока пробовали быстрый путь, включили другое — старую ссылку не открываем
+        if (id != playId || p.dead || Quitting || p.Web?.CoreWebView2 == null) return;   // пока пробовали быстрый путь, включили другое или плеер закрыли
         p.Web.CoreWebView2.Navigate(url);
         if (watch) _ = p.KickPlay(id);
     }
@@ -224,6 +229,7 @@ public partial class PlayerWindow : Window
     {
         try
         {
+            if (dead || Quitting || Web?.CoreWebView2 is not { } web) return false;
             var query = System.Web.HttpUtility.ParseQueryString(new Uri(url).Query);
             var video = query["v"];
             var list = query["list"];
@@ -231,13 +237,14 @@ public partial class PlayerWindow : Window
             bool Safe(string? id) => id == null || System.Text.RegularExpressions.Regex.IsMatch(id, @"^[\w-]+$");
             if ((video == null && list == null) || !Safe(video) || !Safe(list)) return false;
 
-            var endpoint = video != null && list != null ? $"{{ videoId: '{video}', playlistId: '{list}' }}"
-                         : video != null ? $"{{ videoId: '{video}' }}"
-                         : $"{{ playlistId: '{list}' }}";
-            var started = await Web.CoreWebView2.ExecuteScriptAsync(
+            var endpoint = new Dictionary<string, string>();
+            if (video != null) endpoint["videoId"] = video;
+            if (list != null) endpoint["playlistId"] = list;
+            var endpointJson = System.Text.Json.JsonSerializer.Serialize(endpoint);
+            var started = await web.ExecuteScriptAsync(
                 "(() => { if (!location.hostname.endsWith('music.youtube.com')) return false;" +
                 " const app = document.querySelector('ytmusic-app'); if (!app) return false;" +
-                $" app.dispatchEvent(new CustomEvent('yt-navigate', {{ detail: {{ endpoint: {{ watchEndpoint: {endpoint} }} }}, bubbles: true, composed: true }}));" +
+                $" app.dispatchEvent(new CustomEvent('yt-navigate', {{ detail: {{ endpoint: {{ watchEndpoint: {endpointJson} }} }}, bubbles: true, composed: true }}));" +
                 " return true; })()");
             if (started != "true") return false;
 
@@ -245,9 +252,14 @@ public partial class PlayerWindow : Window
             for (int i = 0; i < 20; i++)
             {
                 await Task.Delay(100);
-                var href = await Web.CoreWebView2.ExecuteScriptAsync("location.href");
-                if (href.Contains("/watch") && (video != null ? href.Contains("v=" + video) : href.Contains("list=" + list)))
-                    return true;
+                if (dead || Quitting || Web?.CoreWebView2 is not { } cur) return false;
+                var href = System.Text.Json.JsonSerializer.Deserialize<string>(await cur.ExecuteScriptAsync("location.href")) ?? "";
+                if (Uri.TryCreate(href, UriKind.Absolute, out var actualUri) && actualUri.AbsolutePath.Contains("/watch"))
+                {
+                    var actualQuery = System.Web.HttpUtility.ParseQueryString(actualUri.Query);
+                    if (video != null ? actualQuery["v"] == video : actualQuery["list"] == list)
+                        return true;
+                }
             }
         }
         catch { }   // что-то пошло не так — просто откроем ссылку обычным способом

@@ -13,6 +13,7 @@ public partial class BarWindow : Window
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string cls, string? title);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string? title);
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr hwnd, out Rect r);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
     struct Rect { public int Left, Top, Right, Bottom; }
 
     public event Action? Clicked;              // просто клик — открыть плейлисты
@@ -21,8 +22,9 @@ public partial class BarWindow : Window
 
     public double CustomLeft = -1;             // «где отпустил» (перетащили виджет — эта настройка выбирается сама)
     public bool Dragging;                      // виджет сейчас тащат мышью
-    string? shownTitle;
-    DateTime titleAt;                          // когда началась показанная песня — прошлый фон держим не дольше 6 с
+    string? shownTrack;
+    long titleAtTick;                          // когда началась показанная песня — прошлый фон держим не дольше 6 с
+    int shownButtonStyle = -1;
 
     public BarWindow()
     {
@@ -31,50 +33,65 @@ public partial class BarWindow : Window
         // Скруглённые углы по текущему размеру (виджет становится уже, если на панели мало места)
         SizeChanged += (_, e) =>
         {
-            Root.Clip = new RectangleGeometry(new System.Windows.Rect(0, 0, ActualWidth, ActualHeight), 6, 6);
+            if (ActualWidth > 0 && ActualHeight > 0)
+                Root.Clip = new RectangleGeometry(new System.Windows.Rect(0, 0, ActualWidth, ActualHeight), 6, 6);
             if (e.WidthChanged) Anim.Marquee(TitleText, TitleBox);   // виджет стал уже/шире — бегущую строку пересчитываем под новое место
         };
         IsVisibleChanged += (_, _) =>
         {
             Anim.Marquee(TitleText, TitleBox);   // спрятали — бегущая строка стоит, показали — снова бежит
             if (IsVisible && !Dragging) Place(); // снова показали — сразу спрашиваем, где значки (пока прятались, спрашивали реже)
+            if (IsVisible) Glass.BringToTop(this);
         };
-        ApplyTaskbarColors();
-        Theme.Changed += ApplyTaskbarColors;
-        Closed += (_, _) => Theme.Changed -= ApplyTaskbarColors;
+        ApplyTheme();
+        Theme.Changed += ApplyTheme;
+        Closed += (_, _) => Theme.Changed -= ApplyTheme;
 
-        // Панель задач тоже «поверх всех» — после клика по ней поднимаемся обратно
+        // Панель задач тоже «поверх всех» — проверяем Z-order и поднимаемся обратно, только если нас перекрыла панель
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
-        timer.Tick += (_, _) => { if (IsVisible) Glass.BringToTop(this); };
+        timer.Tick += (_, _) => { if (IsVisible && !Dragging) Glass.BringToTop(this); };
         timer.Start();
 
-        // Windows поднимает панель задач над нами при каждой смене активного окна (открыли Edge, развернули окно,
-        // кликнули по значку) — таймер в 300 мс не успевал, и виджет на 0,1–0,3 с пропадал («мерцал»).
-        // Поэтому просим Windows сразу сообщать о смене активного окна и поднимаемся в тот же миг,
-        // и ещё пару раз чуть позже: Проводник иногда поднимает панель с задержкой
-        onForeground = (_, _, _, _, _, _, _) => RaiseSoon();
-        hook = SetWinEventHook(ForegroundEvent, ForegroundEvent, IntPtr.Zero, onForeground, 0, 0, OutOfContext | SkipOwnProcess);
+        // Windows поднимает панель задач над нами при смене активного окна или клике по панели —
+        // реагируем сразу на эти события, чтобы виджет не пропадал даже на долю секунды
+        onWinEvent = (_, ev, hwnd, _, _, _, _) =>
+        {
+            if (ev == CaptureStartEvent)
+            {
+                var tray = FindWindow("Shell_TrayWnd", null);
+                if (tray == IntPtr.Zero || (hwnd != tray && GetAncestor(hwnd, 2) != tray)) return;
+            }
+            RaiseSoon();
+        };
+        hookFg = SetWinEventHook(ForegroundEvent, ForegroundEvent, IntPtr.Zero, onWinEvent, 0, 0, OutOfContext | SkipOwnProcess);
+        hookCap = SetWinEventHook(CaptureStartEvent, CaptureStartEvent, IntPtr.Zero, onWinEvent, 0, 0, OutOfContext | SkipOwnProcess);
         raiseAgain.Tick += (_, _) =>
         {
-            if (IsVisible) Glass.BringToTop(this);
+            if (IsVisible && !Dragging) Glass.BringToTop(this);
             if (++raises >= 3) raiseAgain.Stop();   // ~50, 100 и 150 мс после смены окна
         };
-        Closed += (_, _) => { if (hook != IntPtr.Zero) UnhookWinEvent(hook); raiseAgain.Stop(); };
+        Closed += (_, _) =>
+        {
+            timer.Stop();
+            raiseAgain.Stop();
+            if (hookFg != IntPtr.Zero) UnhookWinEvent(hookFg);
+            if (hookCap != IntPtr.Zero) UnhookWinEvent(hookCap);
+        };
     }
 
     delegate void WinEventProc(IntPtr hook, uint ev, IntPtr hwnd, int obj, int child, uint thread, uint time);
     [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr module, WinEventProc proc, uint pid, uint tid, uint flags);
     [DllImport("user32.dll")] static extern bool UnhookWinEvent(IntPtr hook);
-    const uint ForegroundEvent = 0x0003;                       // EVENT_SYSTEM_FOREGROUND — сменилось активное окно
+    const uint ForegroundEvent = 0x0003, CaptureStartEvent = 0x0008;
     const uint OutOfContext = 0x0000, SkipOwnProcess = 0x0002;  // сообщения приходят в наш UI-поток; свои окна не считаем
-    readonly WinEventProc onForeground;   // держим ссылку: иначе сборщик мусора удалит делегат, и Windows вызовет пустоту
-    readonly IntPtr hook;
+    readonly WinEventProc onWinEvent;   // держим ссылку: иначе сборщик мусора удалит делегат, и Windows вызовет пустоту
+    readonly IntPtr hookFg, hookCap;
     readonly DispatcherTimer raiseAgain = new() { Interval = TimeSpan.FromMilliseconds(50) };
     int raises;
 
     void RaiseSoon()
     {
-        if (!IsVisible) return;
+        if (!IsVisible || Dragging) return;
         Glass.BringToTop(this);
         raises = 0;
         raiseAgain.Stop();
@@ -82,6 +99,21 @@ public partial class BarWindow : Window
     }
 
     bool? shownLight;   // какая тема панели задач уже показана
+
+    void ApplyTheme()
+    {
+        ApplyTaskbarColors();
+        var radius = App.SoftwareRendering ? 20 : 40;
+        if (BgBlur.Radius != radius) BgBlur.Radius = radius;
+    }
+
+    public void RefreshVisuals()
+    {
+        BgBlur.Radius = App.SoftwareRendering ? 20 : 40;
+        BgLayer.CacheMode = null;
+        BgLayer.CacheMode = new BitmapCache();
+        InvalidateVisual();
+    }
 
     // Цвет текста — под тему самой панели задач (она бывает тёмной при светлых окнах)
     void ApplyTaskbarColors()
@@ -97,21 +129,33 @@ public partial class BarWindow : Window
     public void ShowTrack()
     {
         var s = Settings.Current;
-        // Новая песня: запоминаем, когда началась (до проверки фона ниже); бегущая строка всё равно стартует после TitleText.Text
-        if (shownTitle != Media.Title) { shownTitle = Media.Title; titleAt = DateTime.Now; Anim.Marquee(TitleText, TitleBox); }
-        TitleText.Text = Media.Title;
-        ArtistText.Text = Media.Artist;
-        Cover.Source = Media.Cover;
+        var title = Media.Title;
+        var artist = Media.Artist;
+        var track = title + "|" + artist;
+        // Новая песня (учитываем и исполнителя, а не только название): запоминаем, когда началась
+        if (shownTrack != track) { shownTrack = track; titleAtTick = Environment.TickCount64; Anim.Marquee(TitleText, TitleBox); }
+        if (TitleText.Text != title) TitleText.Text = title;
+        if (ArtistText.Text != artist) ArtistText.Text = artist;
+        if (Cover.Source != Media.Cover) Cover.Source = Media.Cover;
         if (!s.TaskbarBlur) BgArt.Source = null;
         // обложка ещё не пришла — держим прошлый фон, но не дольше 6 с, как в мини-плеере (у песни может и не быть обложки)
-        else if (Media.Cover != null || !Media.HasPlayer || DateTime.Now - titleAt > TimeSpan.FromSeconds(6)) BgArt.Source = Media.Cover;
-        PlayButton.Content = Media.IsPlaying ? "" : "";
-        PlayButton.ToolTip = Loc.T(Media.IsPlaying ? "Pause" : "Play");   // подсказка как в мини-плеере
-        // стиль кнопок — тот же, что выбран для мини-плеера (ShowTrack зовут и при смене настроек)
-        Theme.StyleButton(PlayButton, main: true, lit: false);
-        Theme.StyleButton(PrevButton, main: false, lit: false);
-        Theme.StyleButton(NextButton, main: false, lit: false);
-        Controls.Visibility = s.TaskbarControls ? Visibility.Visible : Visibility.Collapsed;
+        else if (Media.Cover != null || !Media.HasPlayer || Environment.TickCount64 - titleAtTick > 6000) BgArt.Source = Media.Cover;
+
+        var playGlyph = Media.IsPlaying ? "" : "";
+        if (!Equals(PlayButton.Content, playGlyph)) PlayButton.Content = playGlyph;
+        var playTip = Loc.T(Media.IsPlaying ? "Pause" : "Play");
+        if (!Equals(PlayButton.ToolTip, playTip)) PlayButton.ToolTip = playTip;   // подсказка как в мини-плеере
+
+        // Стиль кнопок меняем, только когда выбрали другой в настройках (не на каждом обновлении времени трека)
+        if (shownButtonStyle != s.ButtonStyle)
+        {
+            shownButtonStyle = s.ButtonStyle;
+            Theme.StyleButton(PlayButton, main: true, lit: false);
+            Theme.StyleButton(PrevButton, main: false, lit: false);
+            Theme.StyleButton(NextButton, main: false, lit: false);
+        }
+        var controlsVis = s.TaskbarControls ? Visibility.Visible : Visibility.Collapsed;
+        if (Controls.Visibility != controlsVis) Controls.Visibility = controlsVis;
     }
 
     // Настройки поменялись (бегущая строка, скорость, кнопки) — перезапускаем бегущую строку
@@ -121,13 +165,19 @@ public partial class BarWindow : Window
     const double MinWidth_ = 200, Gap = 8;
 
     // Встаём в панель задач: слева / по центру / у часов / где отпустили —
-    // но только на свободное место, не поверх значков программ, «Пуска», поиска и погоды
-    public void Place()
+    // но только на свободное место, не поверх значков программ, «Пуска», поиска и погоды.
+    // Возвращает false, если панель задач скрыта или её размеры некорректны (окно в 0 px не сжимаем)
+    public bool Place()
     {
         var a = SystemParameters.WorkArea;
         var screenW = SystemParameters.PrimaryScreenWidth;
         var barH = SystemParameters.PrimaryScreenHeight - a.Bottom;
-        Height = Math.Clamp(barH, 0, 40);   // тонкая панель задач (Windows 10, мелкие значки) — виджет не вылезает за неё
+        if (double.IsNaN(barH) || double.IsNaN(screenW) || barH <= 1 || screenW <= 1)
+        {
+            if (IsVisible) Hide();
+            return false;
+        }
+        Height = Math.Clamp(barH, 2, 40);   // тонкая панель задач (Windows 10, мелкие значки) — виджет не вылезает за неё
         Top = a.Bottom + (barH - Height) / 2;
         // в фоне уточняем, где сейчас стоят значки (их могли закрепить/открыть). И когда спрятан (игра, трей) —
         // реже (раз в 5 с, см. Tick мини-плеера): иначе после игры виджет встал бы поверх её нового значка и потом прыгнул
@@ -144,23 +194,26 @@ public partial class BarWindow : Window
             _ => tray - FullWidth - 6                 // у часов
         };
 
-        // Свободного места не знаем (Windows не ответила) — ставим как раньше
-        if (zones.Count == 0)
+        // Свободного места не знаем или все промежутки слишком узкие — ставим как раньше, не сжимая окно до нуля
+        var usable = zones.Where(z => z.End - z.Start >= 80).ToList();
+        if (usable.Count == 0)
         {
-            Width = FullWidth;
-            Left = Math.Clamp(want, 0, screenW - Width);
-            return;
+            Width = Math.Clamp(FullWidth, 1, screenW);
+            Left = Math.Clamp(want, 0, Math.Max(0, screenW - Width));
+            return true;
         }
 
         // Подходят промежутки, куда виджет влезает хотя бы узким; среди них — ближайший к желаемому месту
-        var fit = zones.Where(z => z.End - z.Start >= MinWidth_).ToList();
-        if (fit.Count == 0) fit = zones;   // совсем тесно — берём самый подходящий из того, что есть
+        var fit = usable.Where(z => z.End - z.Start >= MinWidth_).ToList();
+        if (fit.Count == 0) fit = usable;
         var zone = pos == 0 ? fit.First()
                  : pos == 2 ? fit.Last()
                  : fit.OrderBy(z => Distance(z, want, Math.Min(FullWidth, z.End - z.Start))).First();
 
-        Width = Math.Clamp(zone.End - zone.Start, Math.Min(MinWidth_, zone.End - zone.Start), FullWidth);
+        var span = zone.End - zone.Start;
+        Width = Math.Clamp(span, Math.Min(MinWidth_, span), FullWidth);
         Left = pos == 2 ? zone.End - Width : Math.Clamp(want, zone.Start, zone.End - Width);
+        return true;
     }
 
     // Насколько далеко промежуток от желаемого места (0 — виджет туда и так влезает)
@@ -185,20 +238,20 @@ public partial class BarWindow : Window
     // Где на панели заняты места (в единицах WPF). Узнаём у Windows через UI Automation, как FluentFlyout.
     // Спрашиваем в фоне и не чаще раза в 1,5 с: это медленнее, чем просто посчитать
     static List<(double L, double R)>? busy;
-    static DateTime busyAt;
+    static long busyAtTick = -10_000;
     static Task? asking;   // прошлый запрос к Windows ещё идёт
 
     void RefreshBusy()
     {
         // прошлый запрос висит (Проводник завис) — новый не запускаем, иначе зависшие потоки копятся
-        if (asking is { IsCompleted: false } || DateTime.Now - busyAt < TimeSpan.FromSeconds(1.5)) return;
+        if (asking is { IsCompleted: false } || Environment.TickCount64 - busyAtTick < 1500) return;
         var scale = PresentationSource.FromVisual(this)?.CompositionTarget.TransformToDevice.M11 ?? 1;
         var ask = Task.Run(() => ReadBusy(scale));
         asking = ask;
         // Windows не ответила за 2 с — не ждём, попробуем в следующий раз
         Task.WhenAny(ask, Task.Delay(2000)).ContinueWith(done => Dispatcher.BeginInvoke(() =>
         {
-            busyAt = DateTime.Now;
+            busyAtTick = Environment.TickCount64;
             if (done.Result != ask || ask.Result == null) return;
             var changed = busy == null || !busy.SequenceEqual(ask.Result);
             busy = ask.Result;

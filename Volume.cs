@@ -127,11 +127,11 @@ static class Volume
     // (Process.ProcessName каждый раз перебирает все процессы системы — это дорого); раз в минуту забываем,
     // чтобы номер закрытого процесса, доставшийся новому, не путал программы
     static readonly Dictionary<int, string> paths = new();
-    static DateTime pathsSince = DateTime.Now;
+    static long pathsSinceTick = Environment.TickCount64;
 
     static string ExePath(int pid)
     {
-        if (DateTime.Now - pathsSince > TimeSpan.FromMinutes(1)) { paths.Clear(); pathsSince = DateTime.Now; }
+        if (Environment.TickCount64 - pathsSinceTick > 60_000) { paths.Clear(); pathsSinceTick = Environment.TickCount64; }
         if (paths.TryGetValue(pid, out var known)) return known;
         var path = "";
         var h = OpenProcess(0x1000, false, pid);   // PROCESS_QUERY_LIMITED_INFORMATION — хватает даже для чужих процессов

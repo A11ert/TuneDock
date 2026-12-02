@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using Microsoft.Win32;
 using Windows.UI.ViewManagement;
 
 namespace TuneDock;
@@ -12,13 +13,35 @@ static class Theme
     public static bool IsLight { get; private set; }
     public static event Action? Changed;
 
+    // Прозрачность окон в параметрах Windows (если отключена, DWM делает стекло серым — переходим на сплошной фон)
+    public static bool TransparencyEnabled()
+    {
+        try
+        {
+            return Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
+                "EnableTransparency", 1) is not int v || v != 0;
+        }
+        catch { return true; }
+    }
+
     public static void Start()
     {
         Apply();
         // Поменяли тему в Windows или в наших настройках — перекрашиваемся сразу
-        ui.ColorValuesChanged += (_, _) => Application.Current.Dispatcher.Invoke(Refresh);
+        ui.ColorValuesChanged += (_, _) => Application.Current?.Dispatcher.BeginInvoke(Refresh);
+        SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
+        if (Application.Current != null)
+            Application.Current.Exit += (_, _) => SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged;
         Settings.Changed += Refresh;
     }
+
+    static void OnUserPreferenceChanged(object? sender, UserPreferenceChangedEventArgs e)
+    {
+        if (e.Category is UserPreferenceCategory.General or UserPreferenceCategory.Color or UserPreferenceCategory.VisualStyle)
+            Application.Current?.Dispatcher.BeginInvoke(Refresh);
+    }
+
+    public static void NotifyRenderModeChanged() => Refresh();
 
     static void Refresh()
     {
@@ -51,10 +74,10 @@ static class Theme
         var bright = 0.299 * accent.R + 0.587 * accent.G + 0.114 * accent.B > 150;
         Set("OnAccent", bright ? Colors.Black : Colors.White);
 
-        // Затемнение поверх стекла. «Без эффекта» — сплошной фон
+        // Затемнение поверх стекла. «Без эффекта» или отключённая прозрачность в Windows — сплошной фон
         var tint = (byte)(s.Tint * 255 / 100);
         // Windows 10 и Windows 11 до 22H2 не умеют Mica/Acrylic — под окном было бы голое «стекло», текст не читается. Берём сплошной фон
-        var solid = s.Backdrop == 3 || !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22621);
+        var solid = s.Backdrop == 3 || !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22621) || !TransparencyEnabled();
         var dim = IsLight ? Color.FromArgb(tint, 255, 255, 255) : Color.FromArgb(tint, 0, 0, 0);
         var plain = IsLight ? Color.FromRgb(0xF3, 0xF3, 0xF3) : Color.FromRgb(0x20, 0x20, 0x20);
         Set("Tint", solid ? plain : dim);
@@ -88,10 +111,19 @@ static class Theme
             3 => main || lit ? "OutlineButton" : "IconButton",   // «играть» и включённое — в кольце акцента
             _ => main || lit ? "AccentButton" : "IconButton"     // «играть» и включённое — круг акцента
         };
-        b.Style = (Style)Application.Current.FindResource(key);   // цвет значка задаёт сам стиль: Fg, OnAccent или Accent
+        var style = (Style)Application.Current.FindResource(key);   // цвет значка задаёт сам стиль: Fg, OnAccent или Accent
+        // Не переприсваиваем тот же Style на каждом обновлении трека/времени, чтобы не сбрасывать состояние наведения
+        if (!ReferenceEquals(b.Style, style)) b.Style = style;
         // В минимальном стиле включённое видно только по цвету значка
-        if (lit && key == "IconButton") b.SetResourceReference(Control.ForegroundProperty, "Accent");
-        else b.ClearValue(Control.ForegroundProperty);
+        if (lit && key == "IconButton")
+        {
+            if (b.ReadLocalValue(Control.ForegroundProperty) == DependencyProperty.UnsetValue)
+                b.SetResourceReference(Control.ForegroundProperty, "Accent");
+        }
+        else if (b.ReadLocalValue(Control.ForegroundProperty) != DependencyProperty.UnsetValue)
+        {
+            b.ClearValue(Control.ForegroundProperty);
+        }
     }
 
     static void Set(string key, string hex) => Set(key, (Color)ColorConverter.ConvertFromString(hex));

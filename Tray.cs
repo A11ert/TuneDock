@@ -9,12 +9,14 @@ namespace TuneDock;
 static class Tray
 {
     static NotifyIcon? icon;
+    static ContextMenuStrip? menu;
+    static Action? onTheme;
     static bool lastLight;   // для какой темы панели задач нарисован значок
     [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr h);
 
     public static void Start(Action showLibrary, Action toggleMini, Action exit)
     {
-        var menu = new ContextMenuStrip();
+        menu = new ContextMenuStrip();
         var playlists = menu.Items.Add("", null, (_, _) => showLibrary());
         var toggle = menu.Items.Add("", null, (_, _) => toggleMini());
         var settings = menu.Items.Add("", null, (_, _) => SettingsWindow.Open());
@@ -37,13 +39,14 @@ static class Tray
 
         // Тема панели задач сменилась — перерисовываем значок (только если цвет панели правда другой:
         // Theme.Changed приходит и на любую настройку, лишний раз новый значок не создаём)
-        Theme.Changed += () =>
+        onTheme = () =>
         {
             if (icon == null || TaskbarLight() == lastLight) return;
             var old = icon.Icon;
             icon.Icon = MakeIcon();
             old?.Dispose();   // старый значок больше не нужен
         };
+        Theme.Changed += onTheme;
     }
 
     // Подсказка при наведении — название трека (Windows разрешает не больше 63 символов)
@@ -52,7 +55,20 @@ static class Tray
         if (icon != null) icon.Text = text.Length > 63 ? text[..60] + "..." : text;
     }
 
-    public static void Stop() => icon?.Dispose();
+    public static void Stop()
+    {
+        if (onTheme != null) { Theme.Changed -= onTheme; onTheme = null; }
+        if (icon != null)
+        {
+            icon.Visible = false;
+            var ico = icon.Icon;
+            icon.Dispose();
+            ico?.Dispose();
+            icon = null;
+        }
+        menu?.Dispose();
+        menu = null;
+    }
 
     // Рисуем значок-ноту из системного шрифта иконок, цвет — под панель задач
     static Icon MakeIcon()
