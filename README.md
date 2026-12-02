@@ -29,6 +29,7 @@
   If the music plays in a browser, this slider changes the whole browser, all tabs included.
 - **Track change notification** at the top or bottom of the screen (left, center or right), for 2, 3 or 5 seconds; can be turned off.
 - **Hides during games and fullscreen video** and reappears when you exit them.
+- The mini player, taskbar widget and notification live on the main screen; on a multi-monitor setup they stay there.
 - **Looks like Windows 11** — Mica, Acrylic, Mica Alt or solid background, light and dark themes, accent color, corner style,
   three sizes, a background from the album cover, four button styles, animation speed.
 - English and Russian interface, tray icon, starts with Windows (on by default, can be turned off).

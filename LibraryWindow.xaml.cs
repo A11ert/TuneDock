@@ -393,10 +393,15 @@ public partial class LibraryWindow : Window
         var title = Media.HasPlayer && Media.Title != Loc.T("Untitled") ? Media.Title : "";
         // сначала точное совпадение; «содержит» — только если точного нет (иначе горели «Stay» и «Stay With Me» сразу)
         var exact = tracks.Any(t => string.Equals(t.Title, title, StringComparison.OrdinalIgnoreCase));
+        bool ByTitle(Track t) => title != "" && (exact
+            ? string.Equals(t.Title, title, StringComparison.OrdinalIgnoreCase)
+            : title.Length > 3 && t.Title.Contains(title, StringComparison.OrdinalIgnoreCase));
+        // Одинаковое название у разных песен (кавер, ремикс) — уточняем по исполнителю. Только если так что-то нашлось:
+        // Windows пишет исполнителей по-своему («A и B» вместо «A & B»), и тогда оставляем совпадение по названию
+        var artist = Media.Artist ?? "";
+        var byArtist = artist != "" && tracks.Any(t => ByTitle(t) && string.Equals(t.Artist, artist, StringComparison.OrdinalIgnoreCase));
         foreach (var t in tracks)
-            t.IsNow = title != "" && (exact
-                ? string.Equals(t.Title, title, StringComparison.OrdinalIgnoreCase)
-                : title.Length > 3 && t.Title.Contains(title, StringComparison.OrdinalIgnoreCase));
+            t.IsNow = ByTitle(t) && (!byArtist || string.Equals(t.Artist, artist, StringComparison.OrdinalIgnoreCase));
     }
 
     void OnTrackLoaded(object s, RoutedEventArgs e)

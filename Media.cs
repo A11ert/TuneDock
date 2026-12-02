@@ -170,10 +170,10 @@ static class Media
                 {
                     if (emptySince == null)
                     {
-                        emptySince = DateTime.Now;
+                        emptySince = Clock.Now;
                         _ = Task.Delay(2100).ContinueWith(_ => Refresh());   // проверим ещё раз, когда 2 с пройдут
                     }
-                    hold = DateTime.Now - emptySince < TimeSpan.FromSeconds(2);
+                    hold = Clock.Now - emptySince < TimeSpan.FromSeconds(2);
                 }
                 else emptySince = null;
 
@@ -224,7 +224,7 @@ static class Media
         if (newTrack)
         {
             staleBytes = coverBytes;
-            staleUntil = DateTime.Now.AddSeconds(5);
+            staleUntil = Clock.Now.AddSeconds(5);
             lastTrack = track;
         }
 
@@ -254,7 +254,7 @@ static class Media
         // Песня уже другая, а картинка ещё от прошлой — показываем пустую обложку, а не чужую.
         // На паузе браузер новую обложку не присылает вовсе, поэтому пока не играет — старую картинку чужой и считаем
         // (иначе через 5 с она «застревала» у новой песни). Минуту спустя — сдаёмся: значит, это правда тот же альбом
-        var stale = DateTime.Now < staleUntil || (!IsPlaying && DateTime.Now < staleUntil.AddSeconds(60));
+        var stale = Clock.Now < staleUntil || (!IsPlaying && Clock.Now < staleUntil.AddSeconds(60));
         if (stale && staleBytes.Length > 0 && data.AsSpan().SequenceEqual(staleBytes))
         {
             Cover = null;

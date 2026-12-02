@@ -72,14 +72,14 @@ public partial class BarWindow : Window
     {
         if (!IsVisible) return;
         Glass.BringToTop(this);
-        raiseUntil = DateTime.Now.AddMilliseconds(250);
+        raiseUntil = Clock.Now.AddMilliseconds(250);
         if (!raising) { raising = true; CompositionTarget.Rendering += RaiseEveryFrame; }
     }
 
     void RaiseEveryFrame(object? s, EventArgs e)
     {
         if (IsVisible) Glass.BringToTop(this);
-        if (DateTime.Now < raiseUntil) return;
+        if (Clock.Now < raiseUntil) return;
         CompositionTarget.Rendering -= RaiseEveryFrame;   // 0,25 с прошло — дальше хватает обычного таймера
         raising = false;
     }
@@ -101,13 +101,13 @@ public partial class BarWindow : Window
     {
         var s = Settings.Current;
         // Новая песня: запоминаем, когда началась (до проверки фона ниже); бегущая строка всё равно стартует после TitleText.Text
-        if (shownTitle != Media.Title) { shownTitle = Media.Title; titleAt = DateTime.Now; Anim.Marquee(TitleText, TitleBox); }
+        if (shownTitle != Media.Title) { shownTitle = Media.Title; titleAt = Clock.Now; Anim.Marquee(TitleText, TitleBox); }
         TitleText.Text = Media.Title;
         ArtistText.Text = Media.Artist;
         Cover.Source = Media.Cover;
         if (!s.TaskbarBlur) BgArt.Source = null;
         // обложка ещё не пришла — держим прошлый фон, но не дольше 6 с, как в мини-плеере (у песни может и не быть обложки)
-        else if (Media.Cover != null || !Media.HasPlayer || DateTime.Now - titleAt > TimeSpan.FromSeconds(6)) BgArt.Source = Media.Cover;
+        else if (Media.Cover != null || !Media.HasPlayer || Clock.Now - titleAt > TimeSpan.FromSeconds(6)) BgArt.Source = Media.Cover;
         PlayButton.Content = Media.IsPlaying ? "" : "";
         PlayButton.ToolTip = Loc.T(Media.IsPlaying ? "Pause" : "Play");   // подсказка как в мини-плеере
         // стиль кнопок — тот же, что выбран для мини-плеера (ShowTrack зовут и при смене настроек)
@@ -194,14 +194,14 @@ public partial class BarWindow : Window
     void RefreshBusy()
     {
         // прошлый запрос висит (Проводник завис) — новый не запускаем, иначе зависшие потоки копятся
-        if (asking is { IsCompleted: false } || DateTime.Now - busyAt < TimeSpan.FromSeconds(1.5)) return;
+        if (asking is { IsCompleted: false } || Clock.Now - busyAt < TimeSpan.FromSeconds(1.5)) return;
         var scale = PresentationSource.FromVisual(this)?.CompositionTarget.TransformToDevice.M11 ?? 1;
         var ask = Task.Run(() => ReadBusy(scale));
         asking = ask;
         // Windows не ответила за 2 с — не ждём, попробуем в следующий раз
         Task.WhenAny(ask, Task.Delay(2000)).ContinueWith(done => Dispatcher.BeginInvoke(() =>
         {
-            busyAt = DateTime.Now;
+            busyAt = Clock.Now;
             if (done.Result != ask || ask.Result == null) return;
             var changed = busy == null || !busy.SequenceEqual(ask.Result);
             busy = ask.Result;

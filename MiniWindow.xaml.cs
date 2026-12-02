@@ -131,7 +131,7 @@ public partial class MiniWindow : Window
             if (shownTrack == null) SetTexts();
             else Anim.SwapText(TextColumn, SetTexts);
             shownTrack = track;
-            trackAt = DateTime.Now;
+            trackAt = Clock.Now;
             _ = RecheckBackground();   // у песни без обложки событий может больше не быть — проверим фон сами
         }
         // Пауза — строка встаёт в начало и стоит (иначе крутилась бы вечно и грузила процессор), снова играет — бежит
@@ -214,8 +214,10 @@ public partial class MiniWindow : Window
         if (!SeekSlider.IsMouseCaptureWithin && !(SeekSlider.IsMouseOver && Mouse.LeftButton == MouseButtonState.Pressed))
         {
             SeekSlider.Value = part;
-            PositionText.Text = Time(Media.Position);
-            DurationText.Text = Time(Media.Duration);
+            // У радио и прямых эфиров длины нет — вместо вечных «0:00 / 0:00» время не показываем
+            var live = Media.Duration <= TimeSpan.Zero;
+            PositionText.Text = live ? "" : Time(Media.Position);
+            DurationText.Text = live ? "" : Time(Media.Duration);
         }
     }
 
@@ -230,8 +232,8 @@ public partial class MiniWindow : Window
             // Прячемся сразу, а показываемся, только когда игры на весь экран нет уже 0,4 с подряд:
             // при выходе из игры Windows ещё мгновение «дёргает» её окно, и виджет мелькал
             if (fullscreenRaw) noFullscreenSince = null;
-            else noFullscreenSince ??= DateTime.Now;
-            var calm = noFullscreenSince != null && DateTime.Now - noFullscreenSince >= TimeSpan.FromMilliseconds(400);
+            else noFullscreenSince ??= Clock.Now;
+            var calm = noFullscreenSince != null && Clock.Now - noFullscreenSince >= TimeSpan.FromMilliseconds(400);
             fullscreen = Settings.Current.HideInFullscreen && (fullscreenRaw || (fullscreen && !calm));
         }
         if (dragging) return;
@@ -281,8 +283,8 @@ public partial class MiniWindow : Window
         if (dock == Side.None) return Math.Clamp(homeLeft, a.Left, Math.Max(a.Left, a.Right - Width));   // большой размер / меньший экран — поджимаем только показ
 
         // В стене: мышь рядом (или открыты плейлисты) — выезжаем, ушла — через полсекунды заезжаем обратно
-        if (MouseNear()) mouseNearAt = DateTime.Now;
-        var peek = library != null || DateTime.Now - mouseNearAt < TimeSpan.FromMilliseconds(500);
+        if (MouseNear()) mouseNearAt = Clock.Now;
+        var peek = library != null || Clock.Now - mouseNearAt < TimeSpan.FromMilliseconds(500);
         return dock == Side.Right
             ? (peek ? a.Right - Width : a.Right - Peek)
             : (peek ? a.Left : a.Left - Width + Peek);
@@ -322,7 +324,7 @@ public partial class MiniWindow : Window
         var style = Settings.Current.MiniBackground;
         // Новая песня, а её обложка ещё не пришла — до 6 с оставляем прошлый фон, чтобы он не пропадал на секунду
         if (style != 0 && Media.Cover == null && Media.HasPlayer && style == shownBgStyle && BgLayer.Visibility == Visibility.Visible
-            && DateTime.Now - trackAt < TimeSpan.FromSeconds(6)) return;
+            && Clock.Now - trackAt < TimeSpan.FromSeconds(6)) return;
         if (style == 0 || Media.Cover == null)
         {
             BgLayer.BeginAnimation(OpacityProperty, null);   // фон гас ради новой обложки — отменяем, иначе он вернёт картинку в спрятанный слой
@@ -490,7 +492,7 @@ public partial class MiniWindow : Window
         }
         ApplySize();
         Left = WantedLeft();
-        mouseNearAt = DateTime.Now;   // не прячемся мгновенно — даём убрать мышь
+        mouseNearAt = Clock.Now;   // не прячемся мгновенно — даём убрать мышь
         SavePos();
     }
 
@@ -518,11 +520,11 @@ public partial class MiniWindow : Window
     {
         if (library != null) { library.Activate(); return; }
         // Клик по значку в трее сначала сам закрывает окно (оно теряет фокус) — не открываем его тут же снова
-        if (DateTime.Now - libraryClosedAt < TimeSpan.FromMilliseconds(400)) return;
+        if (Clock.Now - libraryClosedAt < TimeSpan.FromMilliseconds(400)) return;
 
         // Плейлисты открываются над тем, что сейчас на экране: виджетом в панели задач или мини-плеером
         library = new LibraryWindow(dock == Side.Taskbar && bar != null ? bar : this);
-        library.Closed += (_, _) => { library = null; libraryClosedAt = DateTime.Now; };
+        library.Closed += (_, _) => { library = null; libraryClosedAt = Clock.Now; };
         library.Show();
         library.Activate();
     }
