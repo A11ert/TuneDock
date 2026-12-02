@@ -15,8 +15,10 @@ static class Theme
     public static void Start()
     {
         Apply();
-        // Поменяли тему в Windows или в наших настройках — перекрашиваемся сразу
+        // Поменяли тему или прозрачность в Windows или наши настройки — перекрашиваемся сразу
         ui.ColorValuesChanged += (_, _) => Application.Current.Dispatcher.Invoke(Refresh);
+        try { ui.AdvancedEffectsEnabledChanged += (_, _) => Application.Current.Dispatcher.Invoke(Refresh); }
+        catch { }   // очень старая Windows без этого события — проверим прозрачность при следующей смене темы
         Settings.Changed += Refresh;
     }
 
@@ -53,8 +55,10 @@ static class Theme
 
         // Затемнение поверх стекла. «Без эффекта» — сплошной фон
         var tint = (byte)(s.Tint * 255 / 100);
-        // Windows 10 и Windows 11 до 22H2 не умеют Mica/Acrylic — под окном было бы голое «стекло», текст не читается. Берём сплошной фон
-        var solid = s.Backdrop == 3 || !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22621);
+        // Windows 10 и Windows 11 до 22H2 не умеют Mica/Acrylic — под окном было бы голое «стекло», текст не читается.
+        // И если в Windows выключены «Эффекты прозрачности», стекло становится глухим серым фоном, а наше затемнение
+        // поверх делало окна мутно-серыми. В этих случаях берём обычный сплошной фон
+        var solid = s.Backdrop == 3 || !OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22621) || !Transparency();
         var dim = IsLight ? Color.FromArgb(tint, 255, 255, 255) : Color.FromArgb(tint, 0, 0, 0);
         var plain = IsLight ? Color.FromRgb(0xF3, 0xF3, 0xF3) : Color.FromRgb(0x20, 0x20, 0x20);
         Set("Tint", solid ? plain : dim);
@@ -92,6 +96,13 @@ static class Theme
         // В минимальном стиле включённое видно только по цвету значка
         if (lit && key == "IconButton") b.SetResourceReference(Control.ForegroundProperty, "Accent");
         else b.ClearValue(Control.ForegroundProperty);
+    }
+
+    // Включены ли в Windows «Эффекты прозрачности» (Параметры → Персонализация → Цвета)
+    static bool Transparency()
+    {
+        try { return ui.AdvancedEffectsEnabled; }
+        catch { return true; }   // не смогли спросить — считаем, что включены, как у большинства
     }
 
     static void Set(string key, string hex) => Set(key, (Color)ColorConverter.ConvertFromString(hex));
