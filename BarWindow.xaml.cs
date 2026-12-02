@@ -47,6 +47,38 @@ public partial class BarWindow : Window
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
         timer.Tick += (_, _) => { if (IsVisible) Glass.BringToTop(this); };
         timer.Start();
+
+        // Windows поднимает панель задач над нами при каждой смене активного окна (открыли Edge, развернули окно,
+        // кликнули по значку) — таймер в 300 мс не успевал, и виджет на 0,1–0,3 с пропадал («мерцал»).
+        // Поэтому просим Windows сразу сообщать о смене активного окна и поднимаемся в тот же миг,
+        // и ещё пару раз чуть позже: Проводник иногда поднимает панель с задержкой
+        onForeground = (_, _, _, _, _, _, _) => RaiseSoon();
+        hook = SetWinEventHook(ForegroundEvent, ForegroundEvent, IntPtr.Zero, onForeground, 0, 0, OutOfContext | SkipOwnProcess);
+        raiseAgain.Tick += (_, _) =>
+        {
+            if (IsVisible) Glass.BringToTop(this);
+            if (++raises >= 3) raiseAgain.Stop();   // ~50, 100 и 150 мс после смены окна
+        };
+        Closed += (_, _) => { if (hook != IntPtr.Zero) UnhookWinEvent(hook); raiseAgain.Stop(); };
+    }
+
+    delegate void WinEventProc(IntPtr hook, uint ev, IntPtr hwnd, int obj, int child, uint thread, uint time);
+    [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr module, WinEventProc proc, uint pid, uint tid, uint flags);
+    [DllImport("user32.dll")] static extern bool UnhookWinEvent(IntPtr hook);
+    const uint ForegroundEvent = 0x0003;                       // EVENT_SYSTEM_FOREGROUND — сменилось активное окно
+    const uint OutOfContext = 0x0000, SkipOwnProcess = 0x0002;  // сообщения приходят в наш UI-поток; свои окна не считаем
+    readonly WinEventProc onForeground;   // держим ссылку: иначе сборщик мусора удалит делегат, и Windows вызовет пустоту
+    readonly IntPtr hook;
+    readonly DispatcherTimer raiseAgain = new() { Interval = TimeSpan.FromMilliseconds(50) };
+    int raises;
+
+    void RaiseSoon()
+    {
+        if (!IsVisible) return;
+        Glass.BringToTop(this);
+        raises = 0;
+        raiseAgain.Stop();
+        raiseAgain.Start();
     }
 
     bool? shownLight;   // какая тема панели задач уже показана
