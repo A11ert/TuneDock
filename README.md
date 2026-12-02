@@ -11,16 +11,17 @@
 
 <p align="center"><a href="#на-русском">Русский</a></p>
 
-<table align="center">
-  <tr>
-    <td valign="top">
-      <img src="docs/mini.png" width="310" alt="Mini player"><br><br>
-      <img src="docs/taskbar.png" width="298" alt="Taskbar widget"><br><br>
-      <img src="docs/toast.png" width="320" alt="Track change notification">
-    </td>
-    <td valign="top"><img src="docs/library.png" width="310" alt="Playlists and songs"></td>
-  </tr>
-</table>
+<p align="center">
+  <img src="docs/mini.png" width="514" alt="Mini player">
+  &nbsp;
+  <img src="docs/library.png" width="300" alt="Playlists and songs, with the taskbar widget below">
+</p>
+
+<p align="center">
+  <img src="docs/taskbar.png" width="423" alt="Taskbar widget">
+  &nbsp;
+  <img src="docs/toast.png" width="320" alt="Track change notification">
+</p>
 
 ## Features
 
@@ -62,7 +63,9 @@
 - **Right-click the tray icon** for *Show / hide mini player*, *Settings* and *Exit*. The gear in the library also opens Settings.
 - **YouTube Music:** in the library, click the **person icon**, sign in, and close the sign-in window. Your playlists appear in the library.
 
-<p align="center"><img src="docs/settings.png" width="560" alt="Settings window"></p>
+<p align="center"><img src="docs/settings.png" width="640" alt="Settings window with Acrylic background"></p>
+
+<p align="center"><img src="docs/mini-white.png" width="472" alt="Mini player with a white accent color"></p>
 
 ## Privacy
 
