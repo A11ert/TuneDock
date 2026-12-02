@@ -48,9 +48,11 @@
             </StackPanel>
 
             <StackPanel Grid.Column="2" x:Name="Controls" Orientation="Horizontal" VerticalAlignment="Center">
-                <Button Style="{StaticResource IconButton}" Width="30" Height="30" FontSize="13" Content="&#xE892;" Click="OnPrev" ToolTip="{DynamicResource L.Previous}"/>
-                <Button x:Name="PlayButton" Style="{StaticResource IconButton}" Width="30" Height="30" FontSize="13" Content="&#xE768;" Click="OnPlay"/>
-                <Button Style="{StaticResource IconButton}" Width="30" Height="30" FontSize="13" Content="&#xE893;" Click="OnNext" ToolTip="{DynamicResource L.Next}"/>
+                <!-- Вид кнопок (акцент / минимальный / мягкий / контур) ставит Theme.StyleButton по настройке, как в мини-плеере.
+                     Отступ 1 — кружки соседних кнопок не слипаются -->
+                <Button x:Name="PrevButton" Style="{StaticResource IconButton}" Width="28" Height="28" Margin="1,0" FontSize="13" Content="&#xE892;" Click="OnPrev" ToolTip="{DynamicResource L.Previous}"/>
+                <Button x:Name="PlayButton" Style="{StaticResource IconButton}" Width="28" Height="28" Margin="1,0" FontSize="13" Content="&#xE768;" Click="OnPlay"/>
+                <Button x:Name="NextButton" Style="{StaticResource IconButton}" Width="28" Height="28" Margin="1,0" FontSize="13" Content="&#xE893;" Click="OnNext" ToolTip="{DynamicResource L.Next}"/>
             </StackPanel>
         </Grid>
     </Grid>

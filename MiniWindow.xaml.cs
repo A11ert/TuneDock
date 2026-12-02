@@ -175,22 +175,7 @@ public partial class MiniWindow : Window
         b.ToolTip = available || !Media.HasPlayer ? Loc.T(name) : Loc.T("NotSupported");   // видна и на выключенной кнопке (ShowOnDisabled в XAML)
     }
 
-    // Стиль кнопок из настроек: 0 акцент (как во FluentFlyout), 1 минимальный, 2 мягкий (все в кружках), 3 контур.
-    // main — «играть/пауза», lit — включённый повтор/перемешивание
-    static void StyleButton(System.Windows.Controls.Button b, bool main, bool lit)
-    {
-        var key = Settings.Current.ButtonStyle switch
-        {
-            1 => "IconButton",                                  // всё простыми значками
-            2 => lit ? "AccentButton" : "SoftButton",            // всё в полупрозрачных кружках, включённое — кружок акцента
-            3 => main || lit ? "OutlineButton" : "IconButton",   // «играть» и включённое — в кольце акцента
-            _ => main || lit ? "AccentButton" : "IconButton"     // «играть» и включённое — круг акцента
-        };
-        b.Style = (Style)Application.Current.FindResource(key);   // цвет значка задаёт сам стиль: Fg, OnAccent или Accent
-        // В минимальном стиле включённое видно только по цвету значка
-        if (lit && key == "IconButton") b.SetResourceReference(ForegroundProperty, "Accent");
-        else b.ClearValue(ForegroundProperty);
-    }
+    static void StyleButton(System.Windows.Controls.Button b, bool main, bool lit) => Theme.StyleButton(b, main, lit);
 
     void SetTexts()
     {

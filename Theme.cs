@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 using Windows.UI.ViewManagement;
 
@@ -74,6 +75,23 @@ static class Theme
             Set("Card", "#1AFFFFFF"); Set("FieldBg", "#26FFFFFF");
             Set("Hover", "#33FFFFFF"); Set("Track", "#33FFFFFF");
         }
+    }
+
+    // Стиль кнопок из настроек (мини-плеер и виджет в панели задач): 0 акцент (как во FluentFlyout), 1 минимальный,
+    // 2 мягкий (все в кружках), 3 контур. main — «играть/пауза», lit — включённый повтор/перемешивание
+    public static void StyleButton(System.Windows.Controls.Button b, bool main, bool lit)
+    {
+        var key = Settings.Current.ButtonStyle switch
+        {
+            1 => "IconButton",                                  // всё простыми значками
+            2 => lit ? "AccentButton" : "SoftButton",            // всё в полупрозрачных кружках, включённое — кружок акцента
+            3 => main || lit ? "OutlineButton" : "IconButton",   // «играть» и включённое — в кольце акцента
+            _ => main || lit ? "AccentButton" : "IconButton"     // «играть» и включённое — круг акцента
+        };
+        b.Style = (Style)Application.Current.FindResource(key);   // цвет значка задаёт сам стиль: Fg, OnAccent или Accent
+        // В минимальном стиле включённое видно только по цвету значка
+        if (lit && key == "IconButton") b.SetResourceReference(Control.ForegroundProperty, "Accent");
+        else b.ClearValue(Control.ForegroundProperty);
     }
 
     static void Set(string key, string hex) => Set(key, (Color)ColorConverter.ConvertFromString(hex));

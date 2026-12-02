@@ -75,6 +75,10 @@ public partial class BarWindow : Window
         else if (Media.Cover != null || !Media.HasPlayer || DateTime.Now - titleAt > TimeSpan.FromSeconds(6)) BgArt.Source = Media.Cover;
         PlayButton.Content = Media.IsPlaying ? "" : "";
         PlayButton.ToolTip = Loc.T(Media.IsPlaying ? "Pause" : "Play");   // подсказка как в мини-плеере
+        // стиль кнопок — тот же, что выбран для мини-плеера (ShowTrack зовут и при смене настроек)
+        Theme.StyleButton(PlayButton, main: true, lit: false);
+        Theme.StyleButton(PrevButton, main: false, lit: false);
+        Theme.StyleButton(NextButton, main: false, lit: false);
         Controls.Visibility = s.TaskbarControls ? Visibility.Visible : Visibility.Collapsed;
     }
 

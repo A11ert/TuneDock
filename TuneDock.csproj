@@ -9,6 +9,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>TuneDock</AssemblyName>
     <RootNamespace>TuneDock</RootNamespace>
+    <!-- иконка программы: у файла .exe, в панели задач, в Alt+Tab и в окнах -->
+    <ApplicationIcon>TuneDock.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
