@@ -18,9 +18,6 @@ public partial class MiniWindow : Window
 {
     [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);
     struct POINT { public int X, Y; }
-    [DllImport("user32.dll")] static extern uint SendInput(uint count, ref Input input, int size);
-    struct Input { public uint Type; public MouseInput Mouse; }   // INPUT: Type = 0 — мышь (поле Mouse на x64 стоит с 8-го байта: в нём есть указатель)
-    struct MouseInput { public int Dx, Dy; public uint Data, Flags, Time; public IntPtr Extra; }
 
     static readonly string PosFile = Path.Combine(YouTube.Folder, "window.json");
     const double Peek = 6;        // сколько пикселей торчит из стены
@@ -250,7 +247,10 @@ public partial class MiniWindow : Window
             if (fullscreenRaw) noFullscreenSince = null;
             else noFullscreenSince ??= Clock.Now;
             var calm = noFullscreenSince != null && Clock.Now - noFullscreenSince >= TimeSpan.FromMilliseconds(400);
-            fullscreen = Settings.Current.HideInFullscreen && (fullscreenRaw || (fullscreen && !calm));
+            // Окно у мыши открыли в игре, а она свернулась (см. LibraryWindow.GiveBackFocus) — пока окно открыто и пока решаем,
+            // вернуть ли игру, не вылезаем: она скоро вернётся. Не вернулась — покажемся сразу после этого
+            fullscreen = Settings.Current.HideInFullscreen
+                && (fullscreenRaw || (fullscreen && (!calm || library is { Quick: true } || LibraryWindow.Returning)));
         }
         if (dragging) return;
 
@@ -569,12 +569,8 @@ public partial class MiniWindow : Window
         library = w;
         w.Closed += (_, _) => { if (library == w) library = null; libraryClosedAt = Clock.Now; };   // старое досворачивалось уже при новом — новое не забываем
         w.Show();
-        // Забрать фокус у игры Windows разрешает только программе, которая получила последнее нажатие или движение мыши.
-        // По горячей клавише это мы, но по боковой кнопке мыши — нет, а шевельнули мышь, пока окно создавалось, — тем более.
-        // Пустое событие мыши (без движения и кнопок, ни игра, ни браузер его не замечают) делает «последний ввод» нашим —
-        // и сразу забираем фокус (так делает и PowerToys). Иначе окно не стало бы активным и тут же закрылось бы
-        if (w.Quick) { var empty = new Input(); SendInput(1, ref empty, Marshal.SizeOf<Input>()); }
-        w.Activate();
+        if (w.Quick) w.TakeFocus();   // забираем фокус у игры (см. TakeFocus)
+        else w.Activate();
     }
 
     void LoadPos()

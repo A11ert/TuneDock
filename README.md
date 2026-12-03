@@ -35,7 +35,9 @@
   There you can also make a **side mouse button** (Back or Forward) open it. In browsers and most apps that button then stops
   working as Back / Forward; games that read the mouse directly may still see the press, so pick a button your game doesn't use.
   The side button does not work in games and apps running as administrator — use Alt + ~ there.
-  Works over windowed and borderless games; a game in exclusive fullscreen may minimize while the window is open.
+  Works over windowed and borderless games. A game in exclusive fullscreen may minimize while the window is open; it comes back
+  when you close the window (keys, side button, Esc or a click on the desktop). To keep it on screen, switch the game to borderless
+  or turn off its "minimize on focus loss" option (osu!: Settings → Graphics → Layout → *Minimise osu! when switching to another app*).
 - **Track change notification** at the top or bottom of the screen (left, center or right), for 2, 3 or 5 seconds; can be turned off.
 - **Hides during games and fullscreen video** and reappears when you exit them.
 - The mini player, taskbar widget and notification live on the main screen; on a multi-monitor setup they stay there.

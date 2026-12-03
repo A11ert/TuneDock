@@ -19,6 +19,12 @@ public partial class LibraryWindow : Window
     readonly Point? at;
     readonly Rect area;
     readonly IntPtr before;   // активное окно до нас (игра) — при закрытии клавишей возвращаем ему фокус
+    // Игра «на весь экран» по-настоящему (так у osu!) от потери фокуса сама сворачивается — то есть из-за нас.
+    // Запоминаем, была ли она на экране, — чтобы потом вернуть
+    readonly bool gameUp;
+    DateTime? focusedAt;   // когда забрали фокус у игры
+    bool clickedAway;      // закрылись от клика основной кнопкой мимо (а не от Win+D, Alt+Tab, правого клика)
+    public static bool Returning;   // ждём, вернуть ли игру после клика мимо, — мини-плеер пока не вылезает на рабочий стол
 
     public bool Quick => at != null;
     public bool Leaving => closingAnimated;   // уже сворачивается — горячая клавиша откроет новое окно, а не «закроет» это ещё раз
@@ -28,6 +34,10 @@ public partial class LibraryWindow : Window
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd, int cmd);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out int pid);
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+    [DllImport("user32.dll")] static extern uint SendInput(uint count, ref Input input, int size);
+    struct Input { public uint Type; public MouseInput Mouse; }   // INPUT: Type = 0 — мышь (поле Mouse на x64 стоит с 8-го байта: в нём есть указатель)
+    struct MouseInput { public int Dx, Dy; public uint Data, Flags, Time; public IntPtr Extra; }
 
     public LibraryWindow(Window mini, Point? at = null, Rect area = default)
     {
@@ -50,6 +60,7 @@ public partial class LibraryWindow : Window
             before = GetForegroundWindow();
             GetWindowThreadProcessId(before, out var pid);
             if (pid == Environment.ProcessId) before = IntPtr.Zero;   // было наше окно (настройки) — фокус вернёт сама Windows
+            gameUp = before != IntPtr.Zero && !IsIconic(before);
             NowRow.Visibility = Visibility.Visible;   // в игре мини-плеер и виджет спрятаны — песню переключаем отсюда
             ShowNow();
         }
@@ -95,8 +106,9 @@ public partial class LibraryWindow : Window
                 {
                     warming = false;
                     if (closed) return;
-                    // Пока плеер запускался, кликнули мимо (например, в игру) — фокус нам уже не вернуть: закрываемся, как при клике мимо
-                    if (!Activate()) { Close(); return; }
+                    // Пока плеер запускался, кликнули мимо (например, в игру) — фокус нам уже не вернуть: закрываемся, как при клике мимо.
+                    // Если же фокус ушёл, потому что игра свернулась из-за нас, — забираем его (см. Deactivated)
+                    if (!Activate() && !(!UserLeaving() && GameJustMinimized() && TakeFocus())) { Close(); return; }
                     _ = LoadPlaylists();   // плейлисты берём из YouTube Music во встроенном плеере — он уже запущен
                 }));
             }));
@@ -107,7 +119,17 @@ public partial class LibraryWindow : Window
         Closed += (_, _) => closed = true;
         Deactivated += (_, _) =>
         {
-            if (!signingIn && !warming) Dispatcher.BeginInvoke(() => { if (!closed && !warming) Close(); });
+            if (signingIn || warming) return;
+            var leaving = UserLeaving();   // смотрим сразу, пока кнопка или клавиша ещё нажата
+            var primary = Held(PrimaryButton);
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (closed || warming) return;
+                // Игра свернулась, и Windows отдала фокус окну под ней, а не нам, — мы не уходили: забираем фокус обратно
+                if (!leaving && GameJustMinimized() && TakeFocus()) return;
+                clickedAway = primary;
+                Close();
+            });
         };
         // Вернулись в окно (например, после входа в YouTube Music) — авто-закрытие снова работает, плейлисты обновляем
         Activated += (_, _) =>
@@ -157,14 +179,56 @@ public partial class LibraryWindow : Window
             done: () => Dispatcher.BeginInvoke(() => { collapsed = true; if (!closed) Close(); }));
     }
 
-    // Окно по горячей клавише закрыли клавишей, Esc или крестиком — сразу возвращаем фокус игре (она могла и свернуться,
-    // если была «на весь экран» по-настоящему). Кликнули мимо или открыли другое наше окно — фокус уже там, не трогаем
+    // Окно по горячей клавише закрыли клавишей, Esc или крестиком — сразу возвращаем фокус игре.
+    // Кликнули мимо — фокус уже там, куда кликнули, не трогаем. Кроме одного случая: игра из-за нас свернулась,
+    // а кликнули (основной кнопкой) по рабочему столу на её мониторе — там, где она была: возвращаем игру.
+    // Панель задач («Пуск», кнопки программ) и правый клик (меню рабочего стола) не трогаем
     void GiveBackFocus()
     {
-        if (before == IntPtr.Zero || GetForegroundWindow() != new System.Windows.Interop.WindowInteropHelper(this).Handle) return;
+        if (before == IntPtr.Zero) return;
+        if (GetForegroundWindow() == new System.Windows.Interop.WindowInteropHelper(this).Handle) { BringGameBack(); return; }
+        if (!clickedAway || !gameUp || !IsIconic(before) || !Fullscreen.IsDesktop(GetForegroundWindow())
+            || !System.Windows.Forms.Screen.FromHandle(before).Equals(System.Windows.Forms.Screen.FromPoint(System.Windows.Forms.Cursor.Position))) return;
+        // Решаем, когда кнопку отпустили и за время двойного клика не нажали снова: двойной клик по значку
+        // или рамка выделения — это работа на рабочем столе. Держат дольше 2 с — тоже не трогаем
+        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
+        int held = 0, free = 0, wait = System.Windows.Forms.SystemInformation.DoubleClickTime / 50;
+        void Stop() { timer.Stop(); Returning = false; }
+        timer.Tick += (_, _) =>
+        {
+            if (Held(PrimaryButton)) { if (free > 0 || ++held >= 40) Stop(); return; }
+            if (++free < wait) return;
+            Stop();
+            if (IsIconic(before) && Fullscreen.IsDesktop(GetForegroundWindow())) BringGameBack();
+        };
+        Returning = true;
+        timer.Start();
+    }
+
+    void BringGameBack()
+    {
+        ClaimInput();   // после клика мимо фокус уже не наш — без этого Windows не дала бы передать его игре
         if (IsIconic(before)) ShowWindow(before, 9);   // SW_RESTORE
         SetForegroundWindow(before);
     }
+
+    // Фокус ушёл не потому, что ушли сами, а потому что игра только что свернулась из-за нас и Windows отдала его окну
+    // под ней (так бывает с играми «поверх всех окон»). Игра сворачивается в первые мгновения после того, как мы забрали фокус
+    bool GameJustMinimized() => gameUp && IsIconic(before) && focusedAt is { } t && Clock.Now - t < TimeSpan.FromSeconds(1);
+
+    // Ушли сами: кликнули мимо (кнопка мыши в этот миг ещё нажата) или переключаются клавишами (Alt+Tab, Win)
+    static bool UserLeaving() => Held(1) || Held(2) || Held(4) || Held(0x12) || Held(0x5B) || Held(0x5C);   // кнопки мыши; Alt; левый и правый Win
+
+    static int PrimaryButton => SystemParameters.SwapButtons ? 2 : 1;   // основная кнопка мыши (у левши — правая)
+    static bool Held(int key) => GetAsyncKeyState(key) < 0;   // нажата — старший бит
+
+    // Забрать фокус Windows разрешает только программе, которая получила последнее нажатие или движение мыши.
+    // По горячей клавише это мы, но по боковой кнопке мыши — нет, а шевельнули мышь, пока окно создавалось, — тем более.
+    // Пустое событие мыши (без движения и кнопок, ни игра, ни браузер его не замечают) делает «последний ввод» нашим
+    // (так делает и PowerToys). Иначе окно не стало бы активным и тут же закрылось бы
+    static void ClaimInput() { var empty = new Input(); SendInput(1, ref empty, Marshal.SizeOf<Input>()); }
+
+    public bool TakeFocus() { ClaimInput(); focusedAt ??= Clock.Now; return Activate(); }
 
     // Что играет — только в окне по горячей клавише
     void ShowNow()

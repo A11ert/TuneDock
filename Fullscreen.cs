@@ -74,6 +74,17 @@ static class Fullscreen
         return true;
     }
 
+    // Рабочий стол (в Windows 11 24H2 и новее — Progman, значки — его дочернее окно; раньше значки жили и в WorkerW).
+    // Панель задач — нет: её кнопки срабатывают на отпускании и сами решают, какое окно показать
+    public static bool IsDesktop(IntPtr hwnd)
+    {
+        if (hwnd == IntPtr.Zero) return false;
+        if (hwnd == GetShellWindow()) return true;
+        var cls = new StringBuilder(64);
+        GetClassName(hwnd, cls, 64);
+        return cls.ToString() is "Progman" or "WorkerW";
+    }
+
     // На весь экран — окно ровно совпадает с монитором (игры, видео в браузере на весь экран).
     // Обычное развёрнутое окно заходит за края на несколько пикселей рамки — его не считаем
     // (это важно, когда панель задач скрывается сама). Развёрнутость (IsZoomed) не проверяем:
