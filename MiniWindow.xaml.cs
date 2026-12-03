@@ -37,6 +37,7 @@ public partial class MiniWindow : Window
     bool? shownPlaying;        // пауза или играет — с каким состоянием бегущая строка уже запущена
     string? marqueeKey;       // с какими настройками бегущая строка уже запущена
     readonly DispatcherTimer timer = new();               // поле: ApplySize меняет частоту под режим
+    readonly VolumeHint volumeHint;                       // громкость колесом — видна на месте исполнителя
     DateTime progressAt, fullscreenAt, placedAt;          // когда последний раз обновляли (Clock.Now)
 
     // Настройки, от которых зависит бегущая строка: включена ли, скорость анимаций, кнопки в виджете (меняют ширину названия)
@@ -66,6 +67,8 @@ public partial class MiniWindow : Window
             Glass.Apply(this);
             Glass.NoActivate(this);   // клик по мини-окну не забирает фокус у большого окна
         };
+        volumeHint = new VolumeHint(ArtistText);
+        MouseWheel += (_, e) => volumeHint.Wheel(e);   // колесо над плеером — громкость
         Media.Changed += () => Dispatcher.BeginInvoke(ShowTrack);
         Media.TrackChanged += () => Dispatcher.BeginInvoke(OnTrackChanged);
         marqueeKey = MarqueeKey();
@@ -113,6 +116,7 @@ public partial class MiniWindow : Window
         Loaded += async (_, _) =>
         {
             Tray.Start(ShowLibrary, () => userHidden = !userHidden, Exit);
+            Hotkey.Start(ToggleQuick);
             ShowTrack();   // сразу «ничего не играет», даже если служба Windows ответит не скоро (или никогда)
             await Media.Start();
         };
@@ -184,7 +188,7 @@ public partial class MiniWindow : Window
     void SetTexts()
     {
         TitleText.Text = Media.Title;
-        ArtistText.Text = Media.Artist;
+        if (!volumeHint.Showing) ArtistText.Text = Media.Artist;   // крутят колесо — исполнителя вернёт VolumeHint
         Remarquee();
     }
 
@@ -296,7 +300,7 @@ public partial class MiniWindow : Window
 
         // В стене: мышь рядом (или открыты плейлисты) — выезжаем, ушла — через полсекунды заезжаем обратно
         if (MouseNear()) mouseNearAt = Clock.Now;
-        var peek = library != null || Clock.Now - mouseNearAt < TimeSpan.FromMilliseconds(500);
+        var peek = library is { Quick: false } || Clock.Now - mouseNearAt < TimeSpan.FromMilliseconds(500);   // окно по горячей клавише стоит у мыши, не у плеера
         return dock == Side.Right
             ? (peek ? a.Right - Width : a.Right - Peek)
             : (peek ? a.Left : a.Left - Width + Peek);
@@ -540,10 +544,28 @@ public partial class MiniWindow : Window
         if (Clock.Now - libraryClosedAt < TimeSpan.FromMilliseconds(400)) return;
 
         // Плейлисты открываются над тем, что сейчас на экране: виджетом в панели задач или мини-плеером
-        library = new LibraryWindow(dock == Side.Taskbar && bar != null ? bar : this);
-        library.Closed += (_, _) => { library = null; libraryClosedAt = Clock.Now; };
-        library.Show();
-        library.Activate();
+        OpenLibrary(new LibraryWindow(dock == Side.Taskbar && bar != null ? bar : this));
+    }
+
+    // Горячая клавиша: окно открыто — закрываем, закрыто — открываем там, где мышь (она — в середине окна), хоть поверх игры.
+    // Нажатие горячей клавиши Windows считает вводом в нашу программу — поэтому окну и можно забрать фокус у игры
+    void ToggleQuick()
+    {
+        if (library is { Leaving: false }) { library.Close(); return; }   // уже сворачивается (кликнули в игру) — открываем новое
+        GetCursorPos(out var p);
+        // Монитор, где мышь (игра может быть и на втором). Пиксели экрана → единицы WPF
+        var screen = System.Windows.Forms.Screen.FromPoint(new System.Drawing.Point(p.X, p.Y)).WorkingArea;
+        var toWpf = PresentationSource.FromVisual(this)?.CompositionTarget.TransformFromDevice ?? System.Windows.Media.Matrix.Identity;
+        var area = new Rect(toWpf.Transform(new Point(screen.Left, screen.Top)), toWpf.Transform(new Point(screen.Right, screen.Bottom)));
+        OpenLibrary(new LibraryWindow(this, toWpf.Transform(new Point(p.X, p.Y)), area));
+    }
+
+    void OpenLibrary(LibraryWindow w)
+    {
+        library = w;
+        w.Closed += (_, _) => { if (library == w) library = null; libraryClosedAt = Clock.Now; };   // старое досворачивалось уже при новом — новое не забываем
+        w.Show();
+        w.Activate();
     }
 
     void LoadPos()

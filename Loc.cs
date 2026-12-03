@@ -126,6 +126,12 @@ static class Loc
         ["HideFullscreen"] = ("Hide in games and fullscreen apps", "Прятать в играх и полноэкранных окнах"),
         ["Language"] = ("Language", "Язык"),
         ["Autostart"] = ("Start with Windows", "Запускать вместе с Windows"),
+        ["Hotkey"] = ("Player at the mouse — hotkey", "Плеер у мыши — горячая клавиша"),
+        ["HotkeyHint"] = ("Works in games too. Click outside or press it again to close.",
+                          "Работает и в играх. Клик мимо или повторное нажатие — закрыть."),
+        ["PressKeys"] = ("Press keys…", "Нажмите клавиши…"),
+        ["HotkeyRecordTip"] = ("Esc — cancel, Backspace — turn off", "Esc — отмена, Backspace — выключить"),
+        ["HotkeyTaken"] = ("Used by another program — pick another", "Занято другой программой — выберите другое"),
     };
 
     public static string T(string key) =>

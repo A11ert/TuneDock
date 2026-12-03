@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Input;
@@ -14,8 +15,21 @@ public partial class LibraryWindow : Window
     bool closed, signingIn, closingAnimated, shown;
     bool warming;   // сейчас запускается встроенный плеер — потерю фокуса не считаем «кликом мимо»
     readonly Window anchor;   // мини-плеер или виджет в панели задач, рядом с которым стоим
+    // Окно по горячей клавише: стоит не у плеера, а там, где мышь (она — в середине окна), на её мониторе
+    readonly Point? at;
+    readonly Rect area;
+    readonly IntPtr before;   // активное окно до нас (игра) — при закрытии клавишей возвращаем ему фокус
 
-    public LibraryWindow(Window mini)
+    public bool Quick => at != null;
+    public bool Leaving => closingAnimated;   // уже сворачивается — горячая клавиша откроет новое окно, а не «закроет» это ещё раз
+
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
+    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd, int cmd);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out int pid);
+
+    public LibraryWindow(Window mini, Point? at = null, Rect area = default)
     {
         InitializeComponent();
         PlaylistList.ItemsSource = playlists;
@@ -23,10 +37,22 @@ public partial class LibraryWindow : Window
         // Рядом с плеером, по правому краю. Высота окна — по содержимому (без пустого места),
         // поэтому до первого показа прячем его за экран, а потом ставим над плеером
         anchor = mini;
-        var a = SystemParameters.WorkArea;
+        this.at = at;
+        var a = at != null ? area : SystemParameters.WorkArea;
+        this.area = a;
         MaxHeight = Math.Min(MaxHeight, a.Height - 24);   // с отступами 12 сверху и снизу (см. TargetTop) не залезаем на панель задач и виджет
-        Left = Math.Clamp(mini.Left + mini.Width - Width, a.Left + 12, a.Right - Width - 12);
+        Left = at is Point mouse
+            ? Math.Max(a.Left + 12, Math.Min(mouse.X - Width / 2, a.Right - Width - 12))
+            : Math.Clamp(mini.Left + mini.Width - Width, a.Left + 12, a.Right - Width - 12);
         Top = -10000;
+        if (at != null)
+        {
+            before = GetForegroundWindow();
+            GetWindowThreadProcessId(before, out var pid);
+            if (pid == Environment.ProcessId) before = IntPtr.Zero;   // было наше окно (настройки) — фокус вернёт сама Windows
+            NowRow.Visibility = Visibility.Visible;   // в игре мини-плеер и виджет спрятаны — песню переключаем отсюда
+            ShowNow();
+        }
 
         // Появление: окно чуть снизу въезжает на место, содержимое проявляется
         Body.Opacity = 0;
@@ -44,7 +70,8 @@ public partial class LibraryWindow : Window
         {
             if (!shown || closingAnimated) return;
             Anim.StopSlide(this, TopProperty);
-            Top = TargetTop();
+            // Окно по горячей клавише растёт вниз от того же верха (иначе строка, по которой кликнули, уезжала бы), лишь бы влезло
+            Top = Quick ? Math.Max(area.Top + 12, Math.Min(Top, area.Bottom - ActualHeight - 12)) : TargetTop();
         };
 
         SourceInitialized += (_, _) => Glass.Apply(this);
@@ -68,7 +95,8 @@ public partial class LibraryWindow : Window
                 {
                     warming = false;
                     if (closed) return;
-                    Activate();
+                    // Пока плеер запускался, кликнули мимо (например, в игру) — фокус нам уже не вернуть: закрываемся, как при клике мимо
+                    if (!Activate()) { Close(); return; }
                     _ = LoadPlaylists();   // плейлисты берём из YouTube Music во встроенном плеере — он уже запущен
                 }));
             }));
@@ -96,8 +124,8 @@ public partial class LibraryWindow : Window
         timer.Start();
         Closed += (_, _) => timer.Stop();
 
-        // Сменилась песня — переносим подсветку в списке песен
-        Action mark = () => Dispatcher.BeginInvoke(MarkNow);
+        // Сменилась песня — переносим подсветку в списке песен (и обновляем «что играет» в окне по горячей клавише)
+        Action mark = () => Dispatcher.BeginInvoke(() => { MarkNow(); if (Quick) ShowNow(); });
         Media.Changed += mark;
         Closed += (_, _) => Media.Changed -= mark;
         Tick();
@@ -119,14 +147,41 @@ public partial class LibraryWindow : Window
         e.Cancel = true;   // и второе закрытие (Esc, клик мимо) посреди сворачивания ждёт его конца, а не обрывает
         if (closingAnimated) return;
         closingAnimated = true;
+        GiveBackFocus();
         Anim.StopSlide(this, TopProperty);   // ещё въезжали — останавливаемся там, где окно видно
         Anim.To(Body, OpacityProperty, 0, 120);
         // Закрываем уже после OnClosing (при выключенных анимациях done вызывается сразу, а Close внутри OnClosing
         // роняет WPF) и только один раз (окно могли уже закрыть, пока шла анимация).
-        // Окно над плеером — сворачиваемся вниз, к нему; под плеером — вверх
-        Anim.CollapseWindow(this, Body, keepBottom: Top < anchor.Top, 200,
+        // Окно над плеером — сворачиваемся вниз, к нему; под плеером (и окно по горячей клавише) — вверх
+        Anim.CollapseWindow(this, Body, keepBottom: !Quick && Top < anchor.Top, 200,
             done: () => Dispatcher.BeginInvoke(() => { collapsed = true; if (!closed) Close(); }));
     }
+
+    // Окно по горячей клавише закрыли клавишей, Esc или крестиком — сразу возвращаем фокус игре (она могла и свернуться,
+    // если была «на весь экран» по-настоящему). Кликнули мимо или открыли другое наше окно — фокус уже там, не трогаем
+    void GiveBackFocus()
+    {
+        if (before == IntPtr.Zero || GetForegroundWindow() != new System.Windows.Interop.WindowInteropHelper(this).Handle) return;
+        if (IsIconic(before)) ShowWindow(before, 9);   // SW_RESTORE
+        SetForegroundWindow(before);
+    }
+
+    // Что играет — только в окне по горячей клавише
+    void ShowNow()
+    {
+        NowTitle.Text = Media.Title;
+        NowArtist.Text = Media.Artist;
+        NowCover.Source = Media.Cover;
+        NowPlay.Content = Media.IsPlaying ? "" : "";   // пауза / play
+        NowPlay.ToolTip = Loc.T(Media.IsPlaying ? "Pause" : "Play");
+        Theme.StyleButton(NowPlay, main: true, lit: false);   // вид кнопок — как в мини-плеере
+        Theme.StyleButton(NowPrev, main: false, lit: false);
+        Theme.StyleButton(NowNext, main: false, lit: false);
+    }
+
+    void OnPrev(object s, RoutedEventArgs e) => Media.Previous();
+    void OnPlay(object s, RoutedEventArgs e) => Media.PlayPause();
+    void OnNext(object s, RoutedEventArgs e) => Media.Next();
 
     bool quietRows;   // список уже был на экране — при обновлении строки не появляются заново
 
@@ -290,13 +345,13 @@ public partial class LibraryWindow : Window
         catch (Exception ex) { StatusText.Text = Loc.T("Failed") + ex.Message; }   // нет WebView2 — пишем ошибку, а не показываем пустое окно
     }
 
-    // Над плеером, а если сверху нет места — под ним; не вылезая за экран
+    // Над плеером, а если сверху нет места — под ним; окно по горячей клавише — серединой на мышь. Не вылезая за экран
     double TargetTop()
     {
-        var a = SystemParameters.WorkArea;
+        var a = Quick ? area : SystemParameters.WorkArea;
         var h = ActualHeight;
-        var top = anchor.Top - h - 12;
-        if (top < a.Top + 12) top = anchor.Top + anchor.ActualHeight + 12;
+        var top = at is Point p ? p.Y - h / 2 : anchor.Top - h - 12;
+        if (!Quick && top < a.Top + 12) top = anchor.Top + anchor.ActualHeight + 12;
         return Math.Max(a.Top + 12, Math.Min(top, a.Bottom - h - 12));   // если окно выше экрана — прижимаем к верху (Clamp тут упал бы)
     }
 

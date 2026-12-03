@@ -65,6 +65,29 @@ static class Volume
         return 0;
     }, 0);
 
+    // --- Колесо мыши ---
+    // Щелчок колеса — 2%, как у ползунка громкости Windows. Меняем громкость музыки (игра и Discord не тише),
+    // а если звук играющей программы не нашли — общую. Возвращает, что поменяли и сколько стало, в %
+    static int wheelRest;                           // тачпад шлёт много мелких шагов вместо щелчков по 120 — копим их
+    static (bool Music, int Percent)? wheeled;      // пока крутят, громкость помним сами: не спрашиваем Windows на каждый шаг
+    static DateTime wheelAt;
+
+    public static (bool Music, int Percent)? Wheel(int delta)
+    {
+        wheelRest += delta;
+        var steps = wheelRest / 60;   // 1% на каждые 60 — 2% на щелчок
+        wheelRest -= steps * 60;
+        if (steps == 0) return null;
+        // Секунду не крутили — громкость могли поменять чем-то другим: читаем заново
+        if (wheeled == null || Clock.Now - wheelAt > TimeSpan.FromSeconds(1))
+            wheeled = ReadMusic() is var (music, _) ? (true, (int)Math.Round(music * 100)) : (false, (int)Math.Round(Read().Level * 100));
+        wheelAt = Clock.Now;
+        var (isMusic, was) = wheeled.Value;
+        var now = Math.Clamp(was + steps, 0, 100);
+        if (isMusic) SetMusic(now / 100f); else SetLevel(now / 100f);   // заодно включают звук, если был выключен (как ползунки)
+        return wheeled = (isMusic, now);
+    }
+
     // Все звуковые сессии играющей программы (у браузера их бывает несколько).
     // Сначала устройство по умолчанию, потом остальные: в Windows звук программы можно отправить на другое устройство
     // (Параметры → Звук → Микшер громкости). Порядок важен — громкость и «выключена ли» читаем по первой сессии,

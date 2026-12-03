@@ -27,6 +27,12 @@
 - **Two volume sliders** in the library window: the Windows volume, and the volume of the app that plays the music
   (the same slider as in the Windows volume mixer) — turn the music down without touching your game or call.
   If the music plays in a browser, this slider changes the whole browser, all tabs included.
+- **Mouse wheel volume** — scroll over the mini player or the taskbar widget to change the music volume (2% per notch;
+  the Windows volume if the music app's own volume is not found).
+- **Player at the mouse, even in games** — press **Alt + ~** (the key left of 1) and a small window opens right at the mouse:
+  what's playing with previous / play / next, volume, search and playlists. Click outside or press the keys again to close it;
+  the game gets the focus back. Change or turn off the shortcut in Settings → System.
+  Works over windowed and borderless games; a game in exclusive fullscreen may minimize while the window is open.
 - **Track change notification** at the top or bottom of the screen (left, center or right), for 2, 3 or 5 seconds; can be turned off.
 - **Hides during games and fullscreen video** and reappears when you exit them.
 - The mini player, taskbar widget and notification live on the main screen; on a multi-monitor setup they stay there.
@@ -51,6 +57,7 @@
 ## Usage
 
 - **Click the mini player** (or left-click the ♪ tray icon) to open the library: volume, search and playlists.
+  **Alt + ~** opens the same window at the mouse, with playback buttons — handy in games.
 - **Right-click the tray icon** for *Show / hide mini player*, *Settings* and *Exit*. The gear in the library also opens Settings.
 - **YouTube Music:** in the library, click the **person icon**, sign in, and close the sign-in window. Your playlists appear in the library.
 
@@ -95,7 +102,8 @@ dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=
 | `PlayerWindow.xaml(.cs)` | the hidden built-in YouTube Music (WebView2) |
 | `Media.cs` | what is playing in Windows (any player) |
 | `YouTube.cs` | playlists and songs from YouTube Music |
-| `Volume.cs` | Windows volume and music-only volume |
+| `Volume.cs`, `VolumeHint.cs` | Windows volume and music-only volume, mouse wheel volume |
+| `Hotkey.cs` | the system-wide shortcut that opens the player at the mouse |
 | `TrackToast.xaml(.cs)` | the track change notification |
 | `SettingsWindow.xaml(.cs)`, `Settings.cs`, `Theme.cs`, `Glass.cs` | settings, colors, Mica / Acrylic |
 | `Anim.cs` | animations |

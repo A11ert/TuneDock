@@ -39,6 +39,8 @@ public class AppSettings
     public bool HideInFullscreen { get; set; } = true;
     public bool Autostart { get; set; } = true;   // запускать вместе с Windows
     public string Language { get; set; } = "en";   // "en" английский (по умолчанию), "ru" русский
+    // Окно у мыши (хоть в игре); "" — выключено. Alt+~ (клавиша Ё): Ctrl+Alt+буквы часто заняты (IntelliJ, утилиты видеокарт и звука)
+    public string Hotkey { get; set; } = "Alt+OemTilde";
 }
 
 static class Settings

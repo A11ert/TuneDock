@@ -25,7 +25,9 @@ public partial class SettingsWindow : Window
         Width = Math.Min(Width, a.Width);
         SourceInitialized += (_, _) => Glass.Apply(this);
         KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
-        Closed += (_, _) => { instance = null; Settings.Changed -= Sync; };
+        PreviewKeyDown += OnRecordKey;
+        Deactivated += (_, _) => StopRecording();   // ушли в другое окно, не нажав сочетание — отмена
+        Closed += (_, _) => { StopRecording(); instance = null; Settings.Changed -= Sync; };
         Loaded += (_, _) =>
         {
             Connect(Root);
@@ -80,6 +82,54 @@ public partial class SettingsWindow : Window
         syncing = true;
         foreach (var s in syncers) s();
         syncing = false;
+        ShowHotkey();   // и на смену языка
+    }
+
+    // --- Горячая клавиша ---
+    bool recording;   // ждём, какое сочетание нажмут
+
+    void ShowHotkey()
+    {
+        var h = Settings.Current.Hotkey ?? "";
+        HotkeyButton.Content = recording ? Loc.T("PressKeys") : h == "" ? Loc.T("Off") : Hotkey.Show(h);
+        HotkeyButton.SetResourceReference(ForegroundProperty, recording || Hotkey.Taken ? "Accent" : "Fg");
+        HotkeyNote.Text = recording ? Loc.T("HotkeyRecordTip") : Hotkey.Taken ? Loc.T("HotkeyTaken") : Loc.T("HotkeyHint");
+    }
+
+    void OnHotkey(object s, RoutedEventArgs e)
+    {
+        if (recording) { StopRecording(); return; }   // второй клик по кнопке — отмена
+        recording = true;
+        Hotkey.Pause(true);   // своё сочетание пока не ловим — иначе его нельзя было бы нажать здесь ещё раз
+        ShowHotkey();
+    }
+
+    void StopRecording()
+    {
+        if (!recording) return;
+        recording = false;
+        Hotkey.Pause(false);
+        ShowHotkey();
+    }
+
+    void OnRecordKey(object s, KeyEventArgs e)
+    {
+        if (!recording) return;
+        e.Handled = true;   // Esc не закрывает окно настроек
+        // с Alt WPF прячет клавишу в SystemKey, у мёртвых клавиш (´ ` на некоторых раскладках) — в DeadCharProcessedKey
+        var key = e.Key switch { Key.System => e.SystemKey, Key.ImeProcessed => e.ImeProcessedKey, Key.DeadCharProcessed => e.DeadCharProcessedKey, _ => e.Key };
+        if (key is Key.LeftCtrl or Key.RightCtrl or Key.LeftAlt or Key.RightAlt or Key.LeftShift or Key.RightShift
+            or Key.LWin or Key.RWin or Key.None) return;   // пока зажаты только Ctrl/Alt/Shift — ждём основную клавишу
+        var mods = Keyboard.Modifiers;
+        if (mods == ModifierKeys.None && key == Key.Escape) { StopRecording(); return; }
+        if (mods == ModifierKeys.None && key is Key.Back or Key.Delete) { Settings.Set("Hotkey", ""); StopRecording(); return; }
+        // Без Ctrl/Alt/Win клавиша (и Shift+буква — заглавная) перестала бы печататься во всех программах — так можно только F1–F24.
+        // Системные сочетания (Alt+F4, Alt+Tab, Alt+Esc, Alt+Space) не берём: они перестали бы работать везде
+        if ((mods & (ModifierKeys.Control | ModifierKeys.Alt | ModifierKeys.Windows)) == 0 && key is < Key.F1 or > Key.F24) return;
+        if (key is Key.Tab or Key.Escape || (mods.HasFlag(ModifierKeys.Alt) && key is Key.F4 or Key.Space)) return;
+        if (Hotkey.Text(mods, key) is not { } text) return;   // клавиша, которую Windows не зарегистрирует, — ждём другую
+        Settings.Set("Hotkey", text);
+        StopRecording();   // снова ловим сочетание — уже новое
     }
 
     static (string, string) Split(string tag)
