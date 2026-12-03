@@ -29,9 +29,11 @@
   If the music plays in a browser, this slider changes the whole browser, all tabs included.
 - **Mouse wheel volume** — scroll over the mini player or the taskbar widget to change the music volume (2% per notch;
   the Windows volume if the music app's own volume is not found).
-- **Player at the mouse, even in games** — press **Alt + ~** (the key left of 1) and a small window opens right at the mouse:
-  what's playing with previous / play / next, volume, search and playlists. Click outside or press the keys again to close it;
-  the game gets the focus back. Change or turn off the shortcut in Settings → System.
+- **Player at the mouse, even in games** — press **Alt + ~** (the key left of 1; Ё on a Russian layout) and a small window opens
+  right at the mouse: what's playing with previous / play / next, volume, search and playlists. In the window, Space plays / pauses,
+  ← → switch songs, ↑ ↓ change the music volume, and the mouse wheel over the volume sliders works too — so in a game
+  Alt + ~, →, Alt + ~ skips a song without aiming the mouse. Press the keys again or Esc to close it and the game gets
+  the focus back; a click outside closes it too. Change or turn off the shortcut in Settings → System.
   There you can also make a **side mouse button** (Back or Forward) open it. In browsers and most apps that button then stops
   working as Back / Forward; games that read the mouse directly may still see the press, so pick a button your game doesn't use.
   The side button does not work in games and apps running as administrator — use Alt + ~ there.
@@ -76,6 +78,8 @@
 - Its data stays on your computer, in `%AppData%\TuneDock`: settings, window position, an error log, cached playlist and song lists,
   and the built-in player's browser profile (`webview`) with your YouTube Music sign-in cookies. Do not share or copy that folder.
   The only other thing it writes is its *Start with Windows* entry in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
+- The side mouse button option (off by default) uses a system-wide mouse hook only to catch that one button; nothing is recorded
+  or sent. With the option off there is no hook.
 - To show your playlists, TuneDock sends requests to `music.youtube.com` with the sign-in of the built-in player
   and loads song covers from Google's image servers. The built-in player is the YouTube Music website running in WebView2:
   like any browser tab, it connects to Google's servers, and Google sees what you play, the same as on the website.
@@ -148,5 +152,10 @@ TuneDock — мини-плеер для Windows 11 поверх всех око�
 **Установка:** скачайте `TuneDock.zip` со страницы [последнего релиза](https://github.com/A11ert/TuneDock/releases/latest),
 распакуйте и запустите `TuneDock.exe`. Если появится окно «Система Windows защитила ваш компьютер», нажмите «Подробнее» →
 «Выполнить в любом случае».
+
+**Плеер у мыши, хоть в игре:** Alt + Ё открывает прямо у мыши окно с текущей песней, кнопками, громкостью и плейлистами.
+В нём пробел — пауза, ← → — песни, ↑ ↓ — громкость; ещё раз Alt + Ё или Esc — закрыть, и фокус вернётся игре.
+Сочетание меняется или выключается в Settings → System; там же можно назначить боковую кнопку мыши.
+Колесо мыши над мини-плеером или виджетом меняет громкость музыки.
 
 **Язык:** по умолчанию интерфейс английский. Щёлкните правой кнопкой по значку ноты в трее → Settings → System → Language → «Русский».

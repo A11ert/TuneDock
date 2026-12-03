@@ -24,7 +24,9 @@ public partial class LibraryWindow : Window
     readonly bool gameUp;
     DateTime? focusedAt;   // когда забрали фокус у игры
     bool clickedAway;      // закрылись от клика основной кнопкой мимо (а не от Win+D, Alt+Tab, правого клика)
+    bool keysFromHotkey;   // Alt / Win ещё зажаты от горячей клавиши (Alt + ~) — пока их не отпустили, это не «уход»
     public static bool Returning;   // ждём, вернуть ли игру после клика мимо, — мини-плеер пока не вылезает на рабочий стол
+    public static IntPtr QuickHandle;   // открытое окно у мыши (его видит Fullscreen.cs), 0 — нет
 
     public bool Quick => at != null;
     public bool Leaving => closingAnimated;   // уже сворачивается — горячая клавиша откроет новое окно, а не «закроет» это ещё раз
@@ -32,7 +34,7 @@ public partial class LibraryWindow : Window
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool IsIconic(IntPtr hwnd);
-    [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd, int cmd);
+    [DllImport("user32.dll")] static extern bool ShowWindowAsync(IntPtr hwnd, int cmd);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out int pid);
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
     [DllImport("user32.dll")] static extern uint SendInput(uint count, ref Input input, int size);
@@ -61,6 +63,10 @@ public partial class LibraryWindow : Window
             GetWindowThreadProcessId(before, out var pid);
             if (pid == Environment.ProcessId) before = IntPtr.Zero;   // было наше окно (настройки) — фокус вернёт сама Windows
             gameUp = before != IntPtr.Zero && !IsIconic(before);
+            keysFromHotkey = Modifiers();
+            var mine = IntPtr.Zero;   // после закрытия у окна уже нет номера — запоминаем его заранее
+            SourceInitialized += (_, _) => QuickHandle = mine = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+            Closed += (_, _) => { if (QuickHandle == mine) QuickHandle = IntPtr.Zero; };   // новое окно у мыши могли открыть, пока это сворачивалось
             NowRow.Visibility = Visibility.Visible;   // в игре мини-плеер и виджет спрятаны — песню переключаем отсюда
             ShowNow();
         }
@@ -113,7 +119,26 @@ public partial class LibraryWindow : Window
                 }));
             }));
         };
-        KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
+        // Клавиши: Esc — закрыть; пробел — пауза, ← → — песня назад / вперёд, ↑ ↓ — громкость музыки.
+        // Так в игре песню меняют, не целясь мышью: Alt + ~, →, Alt + ~. В поиске клавиши печатают как обычно
+        KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape) { Close(); return; }
+            if (SearchBox.IsKeyboardFocused || Keyboard.Modifiers != ModifierKeys.None) return;
+            switch (e.Key)
+            {
+                case Key.Space: Media.PlayPause(); break;
+                case Key.Left: Media.Previous(); break;
+                case Key.Right: Media.Next(); break;
+                case Key.Up or Key.Down: Nudge(MusicRow.IsEnabled ? MusicSlider : VolumeSlider, e.Key == Key.Up ? 2 : -2); break;
+                default: return;
+            }
+            e.Handled = true;   // иначе стрелки увели бы фокус в поиск
+        };
+        // Колесо над ползунками и над «что играет» — громкость, 2% на щелчок, как над мини-плеером
+        VolumeSlider.MouseWheel += (_, e) => { Nudge(VolumeSlider, e.Delta / 60.0); e.Handled = true; };
+        MusicRow.MouseWheel += (_, e) => { Nudge(MusicSlider, e.Delta / 60.0); e.Handled = true; };
+        NowRow.MouseWheel += (_, e) => { Nudge(MusicRow.IsEnabled ? MusicSlider : VolumeSlider, e.Delta / 60.0); e.Handled = true; };
 
         // Клик в любое другое место — окно закрывается (кроме момента входа в YouTube Music)
         Closed += (_, _) => closed = true;
@@ -189,14 +214,21 @@ public partial class LibraryWindow : Window
         if (GetForegroundWindow() == new System.Windows.Interop.WindowInteropHelper(this).Handle) { BringGameBack(); return; }
         if (!clickedAway || !gameUp || !IsIconic(before) || !Fullscreen.IsDesktop(GetForegroundWindow())
             || !System.Windows.Forms.Screen.FromHandle(before).Equals(System.Windows.Forms.Screen.FromPoint(System.Windows.Forms.Cursor.Position))) return;
-        // Решаем, когда кнопку отпустили и за время двойного клика не нажали снова: двойной клик по значку
-        // или рамка выделения — это работа на рабочем столе. Держат дольше 2 с — тоже не трогаем
+        // Решаем, когда кнопку отпустили и за время двойного клика не нажали снова: двойной клик по значку,
+        // рамка выделения или перетаскивание значка — это работа на рабочем столе. Держат дольше 2 с — тоже не трогаем
         var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
         int held = 0, free = 0, wait = System.Windows.Forms.SystemInformation.DoubleClickTime / 50;
+        var start = System.Windows.Forms.Cursor.Position;
+        var drag = System.Windows.Forms.SystemInformation.DragSize;   // на сколько пикселей сдвинуть с нажатой кнопкой — уже «тянут»
         void Stop() { timer.Stop(); Returning = false; }
         timer.Tick += (_, _) =>
         {
-            if (Held(PrimaryButton)) { if (free > 0 || ++held >= 40) Stop(); return; }
+            if (Held(PrimaryButton))
+            {
+                var p = System.Windows.Forms.Cursor.Position;
+                if (free > 0 || ++held >= 40 || Math.Abs(p.X - start.X) > drag.Width || Math.Abs(p.Y - start.Y) > drag.Height) Stop();
+                return;
+            }
             if (++free < wait) return;
             Stop();
             if (IsIconic(before) && Fullscreen.IsDesktop(GetForegroundWindow())) BringGameBack();
@@ -208,16 +240,27 @@ public partial class LibraryWindow : Window
     void BringGameBack()
     {
         ClaimInput();   // после клика мимо фокус уже не наш — без этого Windows не дала бы передать его игре
-        if (IsIconic(before)) ShowWindow(before, 9);   // SW_RESTORE
+        // SW_RESTORE без ожидания: обычный ShowWindow ждёт, пока игра развернётся (а она ещё меняет режим экрана),
+        // и если игра зависла, вместе с ней завис бы и TuneDock — мини-плеер, виджет, значок в трее
+        if (IsIconic(before)) ShowWindowAsync(before, 9);
         SetForegroundWindow(before);
     }
 
     // Фокус ушёл не потому, что ушли сами, а потому что игра только что свернулась из-за нас и Windows отдала его окну
-    // под ней (так бывает с играми «поверх всех окон»). Игра сворачивается в первые мгновения после того, как мы забрали фокус
-    bool GameJustMinimized() => gameUp && IsIconic(before) && focusedAt is { } t && Clock.Now - t < TimeSpan.FromSeconds(1);
+    // под ней (так бывает с играми «поверх всех окон»). Игра сворачивается вскоре после того, как мы забрали фокус
+    // (до 3 с: перед этим она может ещё вернуть экрану обычное разрешение)
+    bool GameJustMinimized() => gameUp && IsIconic(before) && focusedAt is { } t && Clock.Now - t < TimeSpan.FromSeconds(3);
 
-    // Ушли сами: кликнули мимо (кнопка мыши в этот миг ещё нажата) или переключаются клавишами (Alt+Tab, Win)
-    static bool UserLeaving() => Held(1) || Held(2) || Held(4) || Held(0x12) || Held(0x5B) || Held(0x5C);   // кнопки мыши; Alt; левый и правый Win
+    // Ушли сами: кликнули мимо (кнопка мыши в этот миг ещё нажата) или переключаются клавишами (Alt+Tab, Win).
+    // Alt / Win, зажатые ещё от горячей клавиши, не в счёт: окно открылось, пока их держат
+    bool UserLeaving()
+    {
+        var keys = Modifiers();
+        if (!keys) keysFromHotkey = false;
+        return Held(1) || Held(2) || Held(4) || Held(0x09) || (keys && !keysFromHotkey);   // кнопки мыши; Tab (Alt+Tab, пока Alt держат от горячей клавиши)
+    }
+
+    static bool Modifiers() => Held(0x12) || Held(0x5B) || Held(0x5C);   // Alt; левый и правый Win
 
     static int PrimaryButton => SystemParameters.SwapButtons ? 2 : 1;   // основная кнопка мыши (у левши — правая)
     static bool Held(int key) => GetAsyncKeyState(key) < 0;   // нажата — старший бит
@@ -342,6 +385,7 @@ public partial class LibraryWindow : Window
 
     void Tick()
     {
+        if (!Modifiers()) keysFromHotkey = false;   // Alt / Win от горячей клавиши отпустили — дальше они снова значат «уходим»
         // Вход бросили: YouTube Music закрыли, пока были в другом окне, — фокус к нам уже не вернётся.
         // Закрываемся как при клике мимо, иначе окно висит за другими, а мини-плеер не заезжает в стену
         if (signingIn && !IsActive && !PlayerWindow.Shown) { Close(); return; }
@@ -360,6 +404,8 @@ public partial class LibraryWindow : Window
     }
 
     void OnMute(object s, RoutedEventArgs e) => Volume.ToggleMute();
+
+    static void Nudge(System.Windows.Controls.Slider s, double by) => s.Value = Math.Clamp(s.Value + by, 0, 100);   // громкость поменяет ValueChanged
 
     void OnVolume(object s, RoutedPropertyChangedEventArgs<double> e)
     {

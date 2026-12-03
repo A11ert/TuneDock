@@ -42,10 +42,10 @@ static class Fullscreen
         // Игры «в окне без рамки»: активное окно закрывает весь монитор
         var fg = GetForegroundWindow();
         if (fg == IntPtr.Zero || fg == GetShellWindow()) return false;
-        // Наше окно поверх игры (открыли горячей клавишей): пока игра на весь экран, ответ не меняем — иначе мини-плеер
-        // и виджет вылезали бы поверх игры, пока окно открыто. Своё окно на весь экран (видео в YouTube Music) — как обычно
-        GetWindowThreadProcessId(fg, out var pid);
-        if (pid == Environment.ProcessId && !Covers(fg)) return last && Covers(game);
+        // Окно у мыши поверх игры (горячая клавиша, боковая кнопка): пока игра на весь экран, ответ не меняем — иначе мини-плеер
+        // и виджет вылезали бы поверх игры, пока окно открыто. Другие наши окна (настройки, YouTube Music) — как обычные:
+        // открыли из игры настройки — мини-плеер виден, и изменения в нём сразу видно
+        if (fg == LibraryWindow.QuickHandle) return last && Covers(game);
         var cls = new StringBuilder(64);
         GetClassName(fg, cls, 64);
         // рабочий стол и окна Alt+Tab / Win+Tab (Windows 11 и Windows 10) — они тоже на весь экран, но это не игра.
