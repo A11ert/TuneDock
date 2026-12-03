@@ -414,6 +414,23 @@
                                 </StackPanel>
                             </DockPanel>
                         </Border>
+                        <!-- То же окно по боковой кнопке мыши (кнопка «съедается»: в браузере назад/вперёд на ней больше не работает) -->
+                        <Border Style="{StaticResource SettingCard}">
+                            <DockPanel>
+                                <TextBlock Text="&#xE962;" Style="{StaticResource CardIcon}"/>
+                                <Border Style="{StaticResource Pill}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton Style="{StaticResource Segment}" GroupName="MouseButton" Tag="MouseButton:0" Content="{DynamicResource L.Off}"/>
+                                        <RadioButton Style="{StaticResource Segment}" GroupName="MouseButton" Tag="MouseButton:1" Content="{DynamicResource L.MouseBack}"/>
+                                        <RadioButton Style="{StaticResource Segment}" GroupName="MouseButton" Tag="MouseButton:2" Content="{DynamicResource L.MouseForward}"/>
+                                    </StackPanel>
+                                </Border>
+                                <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                    <TextBlock Text="{DynamicResource L.MouseButton}" TextWrapping="Wrap"/>
+                                    <TextBlock Text="{DynamicResource L.MouseButtonHint}" Foreground="{DynamicResource Fg2}" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
                     </StackPanel>
                 </Grid>
             </ScrollViewer>

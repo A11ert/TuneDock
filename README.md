@@ -32,6 +32,9 @@
 - **Player at the mouse, even in games** — press **Alt + ~** (the key left of 1) and a small window opens right at the mouse:
   what's playing with previous / play / next, volume, search and playlists. Click outside or press the keys again to close it;
   the game gets the focus back. Change or turn off the shortcut in Settings → System.
+  There you can also make a **side mouse button** (Back or Forward) open it. In browsers and most apps that button then stops
+  working as Back / Forward; games that read the mouse directly may still see the press, so pick a button your game doesn't use.
+  The side button does not work in games and apps running as administrator — use Alt + ~ there.
   Works over windowed and borderless games; a game in exclusive fullscreen may minimize while the window is open.
 - **Track change notification** at the top or bottom of the screen (left, center or right), for 2, 3 or 5 seconds; can be turned off.
 - **Hides during games and fullscreen video** and reappears when you exit them.
@@ -103,7 +106,7 @@ dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=
 | `Media.cs` | what is playing in Windows (any player) |
 | `YouTube.cs` | playlists and songs from YouTube Music |
 | `Volume.cs`, `VolumeHint.cs` | Windows volume and music-only volume, mouse wheel volume |
-| `Hotkey.cs` | the system-wide shortcut that opens the player at the mouse |
+| `Hotkey.cs`, `SideButton.cs` | the system-wide shortcut and the side mouse button that open the player at the mouse |
 | `TrackToast.xaml(.cs)` | the track change notification |
 | `SettingsWindow.xaml(.cs)`, `Settings.cs`, `Theme.cs`, `Glass.cs` | settings, colors, Mica / Acrylic |
 | `Anim.cs` | animations |

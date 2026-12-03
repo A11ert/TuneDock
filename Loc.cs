@@ -132,6 +132,11 @@ static class Loc
         ["PressKeys"] = ("Press keys…", "Нажмите клавиши…"),
         ["HotkeyRecordTip"] = ("Esc — cancel, Backspace — turn off", "Esc — отмена, Backspace — выключить"),
         ["HotkeyTaken"] = ("Used by another program — pick another", "Занято другой программой — выберите другое"),
+        ["MouseButton"] = ("Player at the mouse — side mouse button", "Плеер у мыши — боковая кнопка мыши"),
+        ["MouseButtonHint"] = ("In browsers and most apps it stops working as Back / Forward. Pick a button your game doesn't use.",
+                               "В браузере и большинстве программ она перестанет работать как «назад» / «вперёд». Выберите кнопку, которая в игре ни на что не назначена."),
+        ["MouseBack"] = ("Back", "Назад"),
+        ["MouseForward"] = ("Forward", "Вперёд"),
     };
 
     public static string T(string key) =>

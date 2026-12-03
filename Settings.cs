@@ -41,6 +41,7 @@ public class AppSettings
     public string Language { get; set; } = "en";   // "en" английский (по умолчанию), "ru" русский
     // Окно у мыши (хоть в игре); "" — выключено. Alt+~ (клавиша Ё): Ctrl+Alt+буквы часто заняты (IntelliJ, утилиты видеокарт и звука)
     public string Hotkey { get; set; } = "Alt+OemTilde";
+    public int MouseButton { get; set; } = 0;   // то же окно по боковой кнопке мыши: 0 нет, 1 «назад», 2 «вперёд»
 }
 
 static class Settings
