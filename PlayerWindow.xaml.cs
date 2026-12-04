@@ -16,10 +16,12 @@ public partial class PlayerWindow : Window
     {
         InitializeComponent();
         // Свёрнутое окно WebView2 не замечает (он дочернее окно, IsVisible остаётся true) и рисует страницу дальше — прячем её, как за экраном.
-        // Окно за экраном (Left < -10000) не трогаем: там страницу прячут/показывают Init, Play и KickPlay.
+        // Окно за экраном (Left < -10000) не трогаем: там страницу прячут/показывают Init, Play, KickPlay и Tidy (раз в 5 минут на секунду).
         // Прячем, только если встроенный плеер уже играл (его сессия в Windows есть): спрятанная страница, которая ни разу
         // не играла, музыку не загрузит — кликнули песню на странице и сразу свернули, а она так и не пошла бы
         StateChanged += (_, _) => { if (!dead && Left > -10000 && Web.CoreWebView2 != null) HidePage(WindowState == WindowState.Minimized && Media.IsEmbedded); };
+        tidy.Tick += (_, _) => Tidy();
+        Closed += (_, _) => { closed = true; tidy.Stop(); };
         MoveAway();
         Show();   // окно должно существовать, чтобы WebView2 запустился, но его не видно
         ready = Init();
@@ -47,12 +49,37 @@ public partial class PlayerWindow : Window
         };
         Web.CoreWebView2.Navigate("https://music.youtube.com/");
         if (Left < -10000) HidePage(true);   // окно за экраном — страницу не рисуем
+        tidy.Start();
+    }
+
+    // YouTube Music убирает со страницы старые песни, только когда страницу видно (уборку откладывает до следующего кадра),
+    // а спрятанная страница кадров не рисует: каждая песня оставляла ~7 тыс. элементов, за 4 часа музыки набегало 2 ГБ.
+    // Раз в 5 минут «показываем» спрятанную страницу на секунду — окно всё равно за экраном или свёрнуто, а уборка проходит
+    readonly System.Windows.Threading.DispatcherTimer tidy = new() { Interval = TimeSpan.FromMinutes(5) };
+    bool closed;
+    int pageChanges;   // сколько раз показывали / прятали страницу: пока она «показана» для уборки, её мог показать кто-то ещё
+
+    async void Tidy()
+    {
+        try
+        {
+            // страницу и так видно — уборка идёт сама. Встроенный плеер не играл (его сессии в Windows нет) — убирать нечего,
+            // а показ запустил бы песню, которая застряла в спрятанной странице (нажали песню и сразу закрыли окно), через несколько минут сам
+            if (dead || closed || Web.CoreWebView2 == null || Web.Visibility == Visibility.Visible || !Media.IsEmbedded) return;
+            HidePage(false);
+            var mine = pageChanges;
+            await Task.Delay(1000);
+            // за эту секунду страницу никто не трогал (не включили песню, не открыли окно) — прячем обратно
+            if (!dead && !closed && pageChanges == mine) HidePage(true);
+        }
+        catch { }   // браузер плеера упал (CoreWebView2 бросает) — убирать нечего
     }
 
     // Спрятать / показать страницу: спрятанную страницу браузер не рисует, а музыка играет дальше
     // Спрятанной странице ещё и разрешаем отдать лишнюю память (браузер выгружает кэши картинок и т.п.) — музыке это не мешает
     void HidePage(bool hidden)
     {
+        pageChanges++;
         Web.Visibility = hidden ? Visibility.Hidden : Visibility.Visible;
         try
         {
