@@ -64,6 +64,19 @@ static class YouTube
         AutomaticDecompression = System.Net.DecompressionMethods.All
     }) { Timeout = TimeSpan.FromSeconds(20) };
 
+    // Отвечает ли YouTube Music (любой ответ сервера). navigator.onLine этого не знает: Wi-Fi есть, а интернета нет — всё равно true
+    public static async Task<bool> Reachable()
+    {
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+            using var request = new HttpRequestMessage(HttpMethod.Head, Site);
+            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+            return true;
+        }
+        catch { return false; }
+    }
+
     // Подключаемся сначала по IPv4, потом по IPv6. Бывает, что IPv6 «есть, но не работает» (роутер, провайдер):
     // браузер в таком случае быстро переключается сам, а .NET ждал бы до таймаута — и плейлисты «грузились» бы вечно
     static async ValueTask<Stream> Connect(SocketsHttpConnectionContext context, CancellationToken token)

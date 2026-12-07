@@ -16,12 +16,13 @@ public partial class PlayerWindow : Window
     {
         InitializeComponent();
         // Свёрнутое окно WebView2 не замечает (он дочернее окно, IsVisible остаётся true) и рисует страницу дальше — прячем её, как за экраном.
-        // Окно за экраном (Left < -10000) не трогаем: там страницу прячут/показывают Init, Play, KickPlay и Tidy (раз в 5 минут на секунду).
+        // Окно за экраном (Left < -10000) не трогаем: там страницу прячут/показывают Init, Play, KickPlay, сторож звука (CheckSound) и Tidy (раз в 5 минут на секунду).
         // Прячем, только если встроенный плеер уже играл (его сессия в Windows есть): спрятанная страница, которая ни разу
         // не играла, музыку не загрузит — кликнули песню на странице и сразу свернули, а она так и не пошла бы
         StateChanged += (_, _) => { if (!dead && Left > -10000 && Web.CoreWebView2 != null) HidePage(WindowState == WindowState.Minimized && Media.IsEmbedded); };
         tidy.Tick += (_, _) => Tidy();
-        Closed += (_, _) => { closed = true; tidy.Stop(); };
+        watchdog.Tick += (_, _) => CheckSound();
+        Closed += (_, _) => { closed = true; tidy.Stop(); watchdog.Stop(); };
         MoveAway();
         Show();   // окно должно существовать, чтобы WebView2 запустился, но его не видно
         ready = Init();
@@ -47,9 +48,12 @@ public partial class PlayerWindow : Window
             if (e.Uri.StartsWith("https://") || e.Uri.StartsWith("http://"))
                 try { Process.Start(new ProcessStartInfo(e.Uri) { UseShellExecute = true }); } catch { }
         };
+        // Страница хоть раз звучала — браузер уже разрешил ей грузить музыку и спрятанной (см. KickPlay). Старый Runtime без события — не знаем
+        try { Web.CoreWebView2.IsDocumentPlayingAudioChanged += (_, _) => { if (Audible()) heard = true; }; } catch { }
         Web.CoreWebView2.Navigate("https://music.youtube.com/");
         if (Left < -10000) HidePage(true);   // окно за экраном — страницу не рисуем
         tidy.Start();
+        watchdog.Start();
     }
 
     // YouTube Music убирает со страницы старые песни, только когда страницу видно (уборку откладывает до следующего кадра),
@@ -114,45 +118,160 @@ public partial class PlayerWindow : Window
         {
             var p = Get();   // плеер ещё не запускался — запускаем, иначе cookie останутся в его профиле
             await p.ready;
+            playId++;   // ждущий старт песни отменяем: после выхода KickPlay не откроет её заново
             p.Web.CoreWebView2.CookieManager.DeleteAllCookies();
             p.Web.CoreWebView2.Navigate("https://music.youtube.com/");
         }
         catch { }   // WebView2 не запустился — и входа в нём нет
     }
 
-    static int playId;   // номер последнего запуска: старые «пинки» не трогают новую песню
+    static int playId;   // номер последнего запуска: старые проверки не трогают новую песню
+    int kicking;         // какой запуск KickPlay ведёт первые ~40 с (0 — никакой) — сторож звука тогда не вмешивается
+    bool heard;          // страница хоть раз звучала
 
-    // Иногда браузер не запускает музыку сам — «пинаем» плеер через пару секунд после загрузки
-    async Task KickPlay(int id)
+    bool Parked => Left < -10000 || WindowState == WindowState.Minimized;   // окно за экраном или свёрнуто — страницу никто не видит
+
+    // Браузер слышит звук страницы (тихое место в песне — false). Старый WebView2 Runtime или упавший браузер — false
+    bool Audible()
     {
-        foreach (var wait in new[] { 2500, 3000 })
+        try { return Web.CoreWebView2?.IsDocumentPlayingAudio == true; }
+        catch { return false; }
+    }
+
+    // Видео на странице: время песни (-1 — видео нет или страница не ответила за 3 с) и стоит ли оно;
+    // что YouTube Music сам сообщает Windows (название, "playing"/"paused") и есть ли сеть
+    async Task<(double Time, bool Paused, string Title, string State, bool Online)> Probe()
+    {
+        try
         {
-            await Task.Delay(wait);
-            if (id != playId) return;   // уже включили другое — этот пинок устарел
-            // пинаем, только если песня ещё не начиналась (а не если её поставили на паузу).
-            // Песня уже идёт сама — сразу снова не рисуем страницу; не началась — пинаем и ждём дальше, как раньше
-            // (проверяем ДО пинка: после v.play() paused сразу false, и страница спряталась бы раньше, чем музыка пошла)
-            var playing = await Web.CoreWebView2.ExecuteScriptAsync(
-                "(() => { const v = document.querySelector('video'); if (v && v.paused && v.currentTime < 1) { v.play(); return false; } return !!v; })()");
-            if (playing == "true")
+            var json = await Web.CoreWebView2.ExecuteScriptAsync(
+                "(() => { const v = document.querySelector('video'), s = navigator.mediaSession;" +
+                " return [v ? v.currentTime : -1, !v || v.paused, s.metadata?.title ?? '', s.playbackState, navigator.onLine]; })()")
+                .WaitAsync(TimeSpan.FromSeconds(3));
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            var r = doc.RootElement;
+            return (r[0].GetDouble(), r[1].GetBoolean(), r[2].GetString() ?? "", r[3].GetString() ?? "", r[4].GetBoolean());
+        }
+        catch { return (-1, true, "", "", true); }
+    }
+
+    // Нажать play у видео, которое стоит в самом начале песни (паузу посреди песни не перебиваем)
+    async Task Kick()
+    {
+        try
+        {
+            await Web.CoreWebView2.ExecuteScriptAsync(
+                "(() => { const v = document.querySelector('video'); if (v && v.paused && v.currentTime < 1) v.play().catch(() => {}); })()")
+                .WaitAsync(TimeSpan.FromSeconds(3));
+        }
+        catch { }   // страница не ответила — пнём в следующий раз
+    }
+
+    // Песня не идёт — что на странице, в error.log. ready 0 — браузер песню не грузит, 1–2 — нет данных,
+    // 3–4 при стоящем времени — не выходит звук; paused при session "playing" — застрял сам YouTube Music
+    async Task LogStuck(string what)
+    {
+        try
+        {
+            var page = await Web.CoreWebView2.ExecuteScriptAsync(
+                "(() => { const v = document.querySelector('video'); return { vis: document.visibilityState, load: document.readyState," +
+                " online: navigator.onLine, session: navigator.mediaSession.playbackState, videos: document.querySelectorAll('video').length," +
+                " v: v && { paused: v.paused, ready: v.readyState, net: v.networkState, t: v.currentTime, muted: v.muted, vol: v.volume, err: v.error?.code ?? 0 } }; })()")
+                .WaitAsync(TimeSpan.FromSeconds(3));
+            App.Log(new Exception($"{what}: звук {(Audible() ? "есть" : "нет")}, Windows: {(Media.IsEmbedded ? (Media.IsPlaying ? "играет" : "пауза") : "не наш плеер")}, {page}, {Web.CoreWebView2.Source}"));
+        }
+        catch { }
+    }
+
+    // Страница показана, пока песня правда не пойдёт; пошла — прячем (окно за экраном или свёрнуто).
+    // «Пошла» — время песни идёт, а не paused == false: после play() paused сразу false, хотя данных ещё нет, —
+    // страница пряталась до загрузки, а спрятанная страница, которая ни разу не играла, песню не загрузит (правило Chromium).
+    // Стоит — пинаем через 3, 6, 10 с; через 20 с открываем ссылку заново: песню включили, пока YouTube Music ещё грузился,
+    // и он застрял — Windows пишет «играет», видео стоит на 0:00 (7.12 так полчаса без звука).
+    // Нажали паузу (YouTube Music сам пишет "paused") — не пинаем и заново не открываем: музыка не должна включиться сама.
+    // Через ~40 с застрявшую песню дальше ведёт сторож (CheckSound), а мы раз в 30 с смотрим, не пошла ли.
+    // Сами по времени не прячем: спрятанная страница, которая ни разу не играла, песню не загрузит
+    async Task KickPlay(int id, string url, bool reload = true, bool fromWatchdog = false)
+    {
+        if (id == playId) kicking = id;
+        try
+        {
+            double last = -1;   // время песни на прошлой проверке (-1 — видео стояло или его не было)
+            for (int n = 1; ; n++)
             {
-                // за экраном или свёрнуто — не рисуем; открытое окно страницу показывает, спрячет MoveAway
-                if (id == playId && (Left < -10000 || WindowState == WindowState.Minimized)) HidePage(true);
-                return;
+                if (n == 41 && kicking == id) kicking = 0;   // дальше застрявшую песню ведёт сторож
+                await Task.Delay(n <= 40 ? 1000 : 30000);
+                if (id != playId || dead || closed || !Parked) return;   // включили другое, браузер закрылся или окно открыли (спрячет MoveAway)
+                var p = await Probe();
+                if (id != playId || dead || closed || !Parked) return;
+                if (!p.Paused && last >= 0 && p.Time - last >= 0.5) { HidePage(true); return; }   // время идёт — песня играет
+                last = p.Paused ? -1 : p.Time;
+                // после клика в библиотеке первые 6 с "paused" может остаться от прошлой песни, дальше это нажатая пауза.
+                // Сторож включает нас, только пока Windows пишет «играет», — у него "paused" с первой секунды значит нажатую паузу
+                // Пауза — только если и видео правда стоит: "paused" от прошлой песни YouTube Music не сменит, пока новая не заиграет
+                bool userPaused = (n > 6 || fromWatchdog) && p.State == "paused" && p.Paused;
+                // нажали паузу, а страница уже звучала — прятать можно (браузер уже разрешил ей грузить музыку спрятанной),
+                // иначе она часами рисовалась бы за экраном
+                if (userPaused && p.Paused && heard) { HidePage(true); return; }
+                if (!userPaused && (n is 3 or 6 or 10 or 25 or 30)) await Kick();
+                if (n == 20 && reload && !userPaused)
+                {
+                    await LogStuck("Песня не пошла за 20 с");
+                    // Заново открываем, только если YouTube Music отвечает, а песня так и стоит в самом начале (время не сдвинулось)
+                    // и её не поставили на паузу. Стоит посреди песни или нет интернета — это обрыв сети: YouTube Music продолжит сам,
+                    // когда сеть вернётся, а перезагрузка начала бы песню сначала или оставила бы страницу ошибки
+                    if (!await YouTube.Reachable()) continue;
+                    var now = await Probe();   // пока писали в лог и ждали ответа, песня могла пойти или её поставили на паузу
+                    if (now.Time >= 1 || !now.Paused && now.Time > Math.Max(p.Time, 0) || now.State == "paused" && now.Paused || !now.Online) continue;
+                    if (id != playId || dead || closed || !Parked) continue;
+                    // пока песня стояла, могли нажать «следующая» — открываем ту, что на странице сейчас, а не ту, что нажимали
+                    var src = Web.CoreWebView2.Source;
+                    var target = src.StartsWith("https://music.youtube.com/watch") ? src : url;
+                    reloaded = target;   // сторож эту песню заново уже не откроет
+                    Web.CoreWebView2.Navigate(target);
+                    last = -1;
+                }
             }
         }
-        // Музыка пошла (или уже играла и её поставили на паузу) и окно за экраном — снова не рисуем страницу.
-        // Ещё не начиналась (медленно грузится, нет сети) — проверяем снова: первые ~2 минуты каждые 5 с, потом каждые 30 с,
-        // пока не пойдёт музыка, не включат другое или не откроют окно. Ошибка скрипта = браузер закрылся, тогда прятать нечего.
-        // Сами по времени не прячем: спрятанная страница, которая ни разу не играла, музыку не загрузит (кнопка Play в мини не сработала бы)
-        for (int i = 0; ; i++)
+        catch { }   // браузер плеера закрылся — прятать нечего
+        finally { if (kicking == id) kicking = 0; }
+    }
+
+    // Сторож звука: Windows пишет, что наш плеер играет, а звука нет и время песни стоит ~10 с (YouTube Music застрял на 0:00,
+    // данные не идут, спрятанную страницу браузер притормозил) — показываем страницу (окно всё равно за экраном) и ведём песню,
+    // как после клика в библиотеке (KickPlay); заново открываем один раз на песню и только застрявшую в самом начале.
+    // Пока музыка звучит, раз в 5 с читается только одно свойство браузера
+    readonly System.Windows.Threading.DispatcherTimer watchdog = new() { Interval = TimeSpan.FromSeconds(5) };
+    bool checking;          // проверка ещё идёт (страница отвечает до 3 с) — вторую не начинаем
+    int stuck;              // сколько проверок подряд «играет», а время стоит
+    double lastAt = -1;     // время песни на прошлой проверке (-1 — видео стояло или его не было)
+    string reloaded = "";   // какую песню сторож уже открывал заново
+
+    async void CheckSound()
+    {
+        if (checking || dead || closed || Web.CoreWebView2 == null) return;
+        checking = true;
+        try
         {
-            var started = await Web.CoreWebView2.ExecuteScriptAsync(
-                "(() => { const v = document.querySelector('video'); return !!(v && (!v.paused || v.currentTime > 0)); })()");
-            if (id != playId || (Left > -10000 && WindowState != WindowState.Minimized) || dead) return;   // пока ждали ответ, включили другое, окно открыли (не свёрнутым) или браузер плеера закрылся
-            if (started == "true") { HidePage(true); return; }
-            await Task.Delay(i < 24 ? 5000 : 30000);
+            // старт ведёт KickPlay, окно открыто (страницу видно), наш плеер не играет или звук есть — всё в порядке
+            if (kicking != 0 || !Parked || !Media.IsEmbedded || !Media.IsPlaying || Audible()) { stuck = 0; lastAt = -1; return; }
+            var mine = playId;
+            var p = await Probe();
+            bool frozen = p.Paused || lastAt >= 0 && p.Time - lastAt < 0.5;   // видео стоит / его нет, или время не сдвинулось с прошлой проверки
+            lastAt = p.Paused ? -1 : p.Time;
+            // время идёт (тихое место, громкость 0); страница не показывает ту песню, что Windows считает нашей (у программ на WebView2
+            // один источник msedgewebview2, а пустое название не доказывает, что это мы); пока ждали ответ, включили другое — не трогаем
+            if (!frozen || p.Title == "" || p.Title != Media.RawTitle || mine != playId || kicking != 0 || dead || closed) { stuck = 0; return; }
+            if (++stuck < 2) return;
+            stuck = 0; lastAt = -1;
+            var url = Web.CoreWebView2.Source;
+            // посреди песни это обрыв сети — YouTube Music продолжит сам, перезагрузка начала бы песню сначала
+            bool reload = p.Time < 1 && url.StartsWith("https://music.youtube.com/watch") && url != reloaded;
+            HidePage(false);   // показанную страницу браузер не тормозит; Tidy её не спрячет
+            _ = KickPlay(++playId, url, reload, fromWatchdog: true);
         }
+        catch { }   // браузер плеера упал — проверим через 5 с
+        finally { checking = false; }
     }
 
     bool dead;   // WebView2 не запустился или его процесс браузера закрылся — это окно выбрасываем
@@ -261,22 +380,26 @@ public partial class PlayerWindow : Window
         var p = Get();
         await p.ready;
         bool watch = url.Contains("/watch");
-        // Спрятанная страница, которая ещё ни разу не играла, музыку не загружает (правило Chromium) —
-        // показываем её на время старта; окно всё равно за экраном, а KickPlay потом снова спрячет
-        if (watch) p.HidePage(false);
         int id = ++playId;   // любой новый запуск отменяет старые пинки
+        // Спрятанная страница, которая ещё ни разу не играла, музыку не загружает (правило Chromium) — показываем её на время старта
+        // (окно всё равно за экраном); KickPlay спрячет, когда песня правда пойдёт. Пока старт идёт, сторож звука не вмешивается
+        if (watch) { p.HidePage(false); p.kicking = id; }
         Media.ShuffledByUs = false;   // новая очередь — уже не перемешана
 
         // Быстрый путь: YouTube Music уже открыт — переключаем песню внутри страницы, без перезагрузки сайта.
         // Не получилось (страница ещё грузится или YouTube что-то поменял) — открываем ссылку как раньше
         if (watch && await p.SwitchInPage(url))
         {
-            _ = p.KickPlay(id);
+            _ = p.KickPlay(id, url);
             return;
         }
-        if (id != playId) return;   // пока пробовали быстрый путь, включили другое — старую ссылку не открываем
+        if (id != playId)   // пока пробовали быстрый путь, включили другое — старую ссылку не открываем
+        {
+            if (p.kicking == id) p.kicking = 0;   // KickPlay для неё не запустится — иначе сторож звука остался бы выключен
+            return;
+        }
         p.Web.CoreWebView2.Navigate(url);
-        if (watch) _ = p.KickPlay(id);
+        if (watch) _ = p.KickPlay(id, url);
     }
 
     // Переключить песню внутри открытого YouTube Music: сайт сам так делает, когда нажимаешь песню на нём
@@ -296,7 +419,9 @@ public partial class PlayerWindow : Window
                          : video != null ? $"{{ videoId: '{video}' }}"
                          : $"{{ playlistId: '{list}' }}";
             var started = await Web.CoreWebView2.ExecuteScriptAsync(
-                "(() => { if (!location.hostname.endsWith('music.youtube.com')) return false;" +
+                // страница ещё грузится (песню нажали сразу после запуска плеера) — недогруженный YouTube Music «включал» её на 0:00
+                // без звука (7.12): откроем ссылку целиком
+                "(() => { if (!location.hostname.endsWith('music.youtube.com') || document.readyState != 'complete') return false;" +
                 " const app = document.querySelector('ytmusic-app'); if (!app) return false;" +
                 $" app.dispatchEvent(new CustomEvent('yt-navigate', {{ detail: {{ endpoint: {{ watchEndpoint: {endpoint} }} }}, bubbles: true, composed: true }}));" +
                 " return true; })()");

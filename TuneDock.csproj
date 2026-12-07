@@ -12,7 +12,7 @@
     <!-- иконка программы: у файла .exe, в панели задач, в Alt+Tab и в окнах -->
     <ApplicationIcon>TuneDock.ico</ApplicationIcon>
     <!-- видно в свойствах файла TuneDock.exe -->
-    <Version>1.0.4</Version>
+    <Version>1.0.5</Version>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion> <!-- версия просто «1.0.0», без номера коммита -->
 
     <Product>TuneDock</Product>

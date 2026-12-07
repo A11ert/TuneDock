@@ -20,6 +20,9 @@ static class Glass
         var hwnd = new WindowInteropHelper(w).Handle;
         HwndSource.FromHwnd(hwnd).CompositionTarget.BackgroundColor = Colors.Transparent;
         Update(w);
+        // Фон, заданный до показа окна, Windows включает не сразу: окно серое (запасной цвет), пока не поменяет размер.
+        // Поэтому, когда окно нарисовано, задаём фон ещё раз
+        w.ContentRendered += (_, _) => Update(w, again: true);
 
         // Сменилась тема или настройки — обновляем фон и углы
         Action onTheme = () => Update(w);
@@ -27,13 +30,15 @@ static class Glass
         w.Closed += (_, _) => Theme.Changed -= onTheme;
     }
 
-    static void Update(Window w)
+    static void Update(Window w, bool again = false)
     {
         var hwnd = new WindowInteropHelper(w).Handle;
         if (hwnd == IntPtr.Zero) return;   // окно ещё не создано — применится в Apply
         var s = Settings.Current;
         // Номер в настройках -> значение Windows: Mica = 2, Acrylic = 3, Mica Alt = 4, без эффекта = 1
-        Set(hwnd, Backdrop, s.Backdrop switch { 0 => 2, 2 => 4, 3 => 1, _ => 3 });
+        var backdrop = s.Backdrop switch { 0 => 2, 2 => 4, 3 => 1, _ => 3 };
+        if (again && backdrop != 1) Set(hwnd, Backdrop, 1);   // тот же номер ещё раз Windows пропускает — сначала «без эффекта»
+        Set(hwnd, Backdrop, backdrop);
         // Скруглённые = 2, слегка = 3, прямые = 1
         Set(hwnd, Corners, s.Corners switch { 1 => 3, 2 => 1, _ => 2 });
         Set(hwnd, DarkMode, Theme.IsLight ? 0 : 1);
