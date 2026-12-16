@@ -61,6 +61,8 @@
                     </Grid>
                 </Border>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <!-- ♥ — только у встроенного YouTube Music (как в мини-плеере) -->
+                    <Button x:Name="NowLike" Style="{StaticResource IconButton}" Width="30" Height="30" Margin="1,0" FontSize="13" Content="&#xE006;" Click="OnLike" Visibility="Collapsed"/>
                     <Button x:Name="NowPrev" Style="{StaticResource IconButton}" Width="30" Height="30" Margin="1,0" FontSize="13" Content="&#xE892;" Click="OnPrev" ToolTip="{DynamicResource L.Previous}"/>
                     <Button x:Name="NowPlay" Style="{StaticResource IconButton}" Width="34" Height="34" Margin="1,0" FontSize="14" Content="&#xE768;" Click="OnPlay"/>
                     <Button x:Name="NowNext" Style="{StaticResource IconButton}" Width="30" Height="30" Margin="1,0" FontSize="13" Content="&#xE893;" Click="OnNext" ToolTip="{DynamicResource L.Next}"/>

@@ -306,30 +306,61 @@ public partial class PlayerWindow : Window
     // Окно YouTube Music сейчас на экране (Open), а не за краем (MoveAway прячет его из панели задач)
     public static bool Shown => instance is { IsVisible: true, ShowInTaskbar: true };
 
-    // Нажать кнопку в плеере YouTube Music (повтор / перемешать) — Windows этого не умеет за браузер
-    // Режим повтора на странице YouTube Music: у панели плеера есть атрибут repeat-mode = NONE / ALL / ONE.
-    // Браузер не передаёт его в Windows, поэтому читаем сами. Страницей можно управлять только из UI-потока
-    public static async Task<Windows.Media.MediaPlaybackAutoRepeatMode> RepeatMode()
+    // Режим повтора и ♥ на странице YouTube Music — одним запросом: у панели плеера атрибут repeat-mode = NONE / ALL / ONE,
+    // у её сердечка like-status = LIKE / DISLIKE / INDIFFERENT. Браузер не передаёт их в Windows, поэтому читаем сами.
+    // Liked: null — сердечка нет (кнопку не показываем). Title — песня на странице (сверяем с той, что видит Windows).
+    // Known = false — страница не ответила или сердечко ещё от прошлой песни: при смене песни сайт переключает его
+    // с опозданием (~0,6 с, измерено), до этого его состояние — чужое. Страницей можно управлять только из UI-потока
+    public record struct Page(Windows.Media.MediaPlaybackAutoRepeatMode Repeat, bool? Liked, string Title, bool Known);
+
+    public static async Task<Page> PageState()
     {
         try
         {
             var p = instance;
-            if (p == null) return Windows.Media.MediaPlaybackAutoRepeatMode.None;
+            if (p == null) return default;
             // Всё, что касается браузера (даже проверка «запущен ли»), — только внутри UI-потока:
             // из другого потока Windows отвечает ошибкой, и повтор всегда читался как «выкл»
-            var mode = await p.Dispatcher.InvokeAsync(() => p.Web.CoreWebView2 == null
+            var json = await p.Dispatcher.InvokeAsync(() => p.Web.CoreWebView2 == null
                     ? Task.FromResult("null")
                     : p.Web.CoreWebView2.ExecuteScriptAsync(
-                        "document.querySelector('ytmusic-player-bar')?.getAttribute('repeat-mode')"))
+                        "(() => { const b = document.querySelector('ytmusic-player-bar'); if (!b) return null;" +
+                        " const l = b.querySelector('ytmusic-like-button-renderer');" +
+                        // ♥ не показываем: не вошли (сайт просто попросит войти) или идёт реклама (сердечко тогда у рекламы)
+                        " const ok = l && !document.querySelector('.ad-showing') && (typeof ytcfg == 'undefined' || ytcfg.get('LOGGED_IN') !== false);" +
+                        Mine +
+                        " return [b.getAttribute('repeat-mode') ?? '', ok ? l.getAttribute('like-status') ?? '' : '', navigator.mediaSession.metadata?.title ?? '', ok && !mine ? 'old' : ''] })()"))
                 .Task.Unwrap().WaitAsync(TimeSpan.FromSeconds(1));
-            return mode switch
+            if (System.Text.Json.JsonSerializer.Deserialize<string[]>(json) is not [var repeat, var like, var title, var old])
+                return new(default, null, "", true);   // панели плеера нет (страница ещё грузится) — и сердечка нет
+            return new(repeat switch
             {
-                "\"ALL\"" => Windows.Media.MediaPlaybackAutoRepeatMode.List,
-                "\"ONE\"" => Windows.Media.MediaPlaybackAutoRepeatMode.Track,
+                "ALL" => Windows.Media.MediaPlaybackAutoRepeatMode.List,
+                "ONE" => Windows.Media.MediaPlaybackAutoRepeatMode.Track,
                 _ => Windows.Media.MediaPlaybackAutoRepeatMode.None
-            };
+            }, like switch { "LIKE" => true, "INDIFFERENT" or "DISLIKE" => false, _ => null }, title, old == "");
         }
-        catch { return Windows.Media.MediaPlaybackAutoRepeatMode.None; }   // страница не ответила — считаем «выкл»
+        catch { return default; }   // страница не ответила — повтор «выкл», про ♥ не знаем
+    }
+
+    // Сердечко на панели — от песни, которая играет (у него свой номер видео, у плеера — свой)
+    const string Mine = " const own = l?.data?.target?.videoId, now = document.querySelector('#movie_player')?.getVideoData?.()?.video_id;" +
+                        " const mine = !own || !now || own == now;";
+
+    // Нажать ♥ у текущей песни. Сайт нажмёт, только если там та же песня и то же состояние, что видно в TuneDock
+    // (иначе кнопку поправит перепроверка). Нажимать надо саму <button> внутри #button-shape-like:
+    // клик по обёртке (yt-button-shape) сайт не замечает (проверено). .like button / .like — запас на другую разметку
+    public static void Like(bool liked, string title)
+    {
+        try
+        {
+            _ = instance?.Web.CoreWebView2?.ExecuteScriptAsync(
+                "(() => { const l = document.querySelector('ytmusic-player-bar ytmusic-like-button-renderer'); if (!l) return;" + Mine +
+                $" if (!mine || navigator.mediaSession.metadata?.title != {System.Text.Json.JsonSerializer.Serialize(title)}" +
+                $" || (l.getAttribute('like-status') == 'LIKE') != {(liked ? "true" : "false")}) return;" +
+                " (l.querySelector('#button-shape-like button') ?? l.querySelector('.like button') ?? l.querySelector('.like'))?.click() })()");
+        }
+        catch { }
     }
 
     // Какой аккаунт выбран на странице: номер входа (SESSION_INDEX) и бренд-аккаунт (DELEGATED_SESSION_ID).
@@ -367,6 +398,7 @@ public partial class PlayerWindow : Window
         return account ??= ("0", "");   // не дождались один раз (нет сети, страница согласия) — больше не ждём
     }
 
+    // Нажать кнопку в плеере YouTube Music (повтор / перемешать) — Windows этого не умеет за браузер.
     // После падения браузера плеера свойство CoreWebView2 бросает исключение — нажатие просто пропадает
     public static void Click(string selector)
     {

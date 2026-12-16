@@ -42,6 +42,8 @@ public class AppSettings
     // Окно у мыши (хоть в игре); "" — выключено. Alt+~ (клавиша Ё): Ctrl+Alt+буквы часто заняты (IntelliJ, утилиты видеокарт и звука)
     public string Hotkey { get; set; } = "Alt+OemTilde";
     public int MouseButton { get; set; } = 0;   // то же окно по боковой кнопке мыши: 0 нет, 1 «назад», 2 «вперёд»
+    public bool CheckUpdates { get; set; } = true;   // раз в день спрашивать у GitHub, нет ли новой версии
+    public string UpdateNotified { get; set; } = ""; // о какой версии уже было уведомление (каждая — один раз)
 }
 
 static class Settings

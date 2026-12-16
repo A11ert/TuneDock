@@ -24,6 +24,8 @@
   Needs a taskbar at the bottom of the main screen that is not set to auto-hide.
 - **YouTube Music built in** — sign in once inside the app; your playlists and Liked Music appear in the library window
   and play in the background. Search results open in the built-in YouTube Music window.
+  The **♥** next to the song title (in the mini player and in the player at the mouse) adds the playing song to Liked Music
+  or removes it; it appears only while the built-in YouTube Music plays and you are signed in.
 - **Two volume sliders** in the library window: the Windows volume, and the volume of the app that plays the music
   (the same slider as in the Windows volume mixer) — turn the music down without touching your game or call.
   If the music plays in a browser, this slider changes the whole browser, all tabs included.
@@ -46,6 +48,9 @@
 - **Looks like Windows 11** — Mica, Acrylic, Mica Alt or solid background, light and dark themes, accent color, corner style,
   three sizes, a background from the album cover, four button styles, animation speed.
 - English and Russian interface, tray icon, starts with Windows (on by default, can be turned off).
+- **Tells you about new versions** — after it starts and then once a day TuneDock checks this repository's Releases. When there is a newer version,
+  you get one Windows notification, and the tray menu and Settings → System show it with a link to the download page.
+  Nothing is downloaded or installed by itself. Turn it off in Settings → System → *Check for updates*.
 
 ## Requirements
 
@@ -83,6 +88,9 @@
 - To show your playlists, TuneDock sends requests to `music.youtube.com` with the sign-in of the built-in player
   and loads song covers from Google's image servers. The built-in player is the YouTube Music website running in WebView2:
   like any browser tab, it connects to Google's servers, and Google sees what you play, the same as on the website.
+- To check for a new version, TuneDock asks `api.github.com` for the number of the latest TuneDock release about a minute after it starts and then once a day (if GitHub can't be reached, it tries again an hour later).
+  The request carries only the TuneDock version; like any website, GitHub sees your IP address.
+  Settings → System → *Check for updates* turns this off.
 - **Sign out:** right-click the tray icon → *Sign out of YouTube Music* (the item appears only while you are signed in).
   This removes the sign-in cookies and cached playlists from TuneDock; to also end the session on Google's side,
   remove it in your Google Account → Security → Your devices.
@@ -118,6 +126,7 @@ dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=
 | `Anim.cs` | animations |
 | `Fullscreen.cs` | detects games and fullscreen video |
 | `Tray.cs`, `Autostart.cs` | tray icon and its menu, *Start with Windows* |
+| `Updates.cs` | checks GitHub for a new version |
 | `Cache.cs` | playlists and songs saved on disk |
 | `App.xaml(.cs)` | shared styles, single instance, error log |
 | `Loc.cs` | English and Russian texts |
@@ -157,5 +166,12 @@ TuneDock — мини-плеер для Windows 11 поверх всех око�
 В нём пробел — пауза, ← → — песни, ↑ ↓ — громкость; ещё раз Alt + Ё или Esc — закрыть, и фокус вернётся игре.
 Сочетание меняется или выключается в Settings → System; там же можно назначить боковую кнопку мыши.
 Колесо мыши над мини-плеером или виджетом меняет громкость музыки.
+
+**♥ у названия песни** (в мини-плеере и в окне у мыши) добавляет играющую песню в «Понравившуюся музыку» или убирает её.
+Сердечко видно, только когда играет встроенный YouTube Music и вы вошли в аккаунт.
+
+**Новые версии:** через минуту после запуска и потом раз в день (если GitHub не ответил — через час) TuneDock спрашивает у `api.github.com` номер последнего релиза (в запросе — только версия TuneDock).
+Вышла новая — одно уведомление Windows, пункт в меню значка и ссылка в Settings → System. Сама программа ничего не скачивает
+и не устанавливает. Выключить: Settings → System → *Check for updates*.
 
 **Язык:** по умолчанию интерфейс английский. Щёлкните правой кнопкой по значку ноты в трее → Settings → System → Language → «Русский».

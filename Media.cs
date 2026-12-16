@@ -147,7 +147,8 @@ static class Media
     // При смене песни события приходят пачкой из разных потоков — обновляем по одному, иначе потоки путают трек и обложку
     static readonly SemaphoreSlim gate = new(1, 1);
 
-    static async Task Refresh(bool media = true)
+    // cover = false — перепроверка ♥: обложку не трогаем (иначе каждая перепроверка откладывала бы возврат обложки того же альбома)
+    static async Task Refresh(bool media = true, bool cover = true)
     {
         // прошлое обновление зависло — пропускаем, следующее событие обновит
         if (!await gate.WaitAsync(TimeSpan.FromSeconds(3))) return;
@@ -158,7 +159,7 @@ static class Media
             if (s == null)
             {
                 rawTitle = null; Source = null; Artist = ""; Cover = null; coverBytes = Array.Empty<byte>(); IsPlaying = false;
-                Duration = TimeSpan.Zero; CanSeek = CanShuffle = CanRepeat = IsEmbedded = false;
+                Duration = TimeSpan.Zero; CanSeek = CanShuffle = CanRepeat = IsEmbedded = false; Liked = null;
             }
             else
             {
@@ -179,17 +180,27 @@ static class Media
                 }
                 else emptySince = null;
 
-                if (!hold) trackChanged = await UpdateTrack(props, media);   // UpdateTrack сам говорит, началась ли новая песня
+                var song = lastTrack;
+                if (!hold) trackChanged = await UpdateTrack(props, media, cover);   // UpdateTrack сам говорит, началась ли новая песня
 
                 var info = s.GetPlaybackInfo();
                 Source = s.SourceAppUserModelId;
                 IsEmbedded = Source.Contains("msedgewebview2") && PlayerWindow.IsRunning;
-                // Браузер (и наш встроенный YouTube Music) не сообщает Windows режим повтора —
-                // у встроенного берём его прямо со страницы, иначе кнопка всегда была бы серой.
+                // Браузер (и наш встроенный YouTube Music) не сообщает Windows режим повтора и ♥ —
+                // у встроенного берём их прямо со страницы, иначе кнопка повтора всегда была бы серой.
                 // Читаем до IsPlaying: пока ждём страницу, полоска не должна считать время по старой позиции
-                Repeat = IsEmbedded && !info.Controls.IsRepeatEnabled
-                    ? await PlayerWindow.RepeatMode()
-                    : info.AutoRepeatMode ?? MediaPlaybackAutoRepeatMode.None;
+                var clicks = likeClicks;
+                var page = IsEmbedded ? await PlayerWindow.PageState() : default;
+                Repeat = IsEmbedded && !info.Controls.IsRepeatEnabled ? page.Repeat : info.AutoRepeatMode ?? MediaPlaybackAutoRepeatMode.None;
+                // ♥: играет не наш YouTube Music (или на странице другая песня — например, звук из другой программы на WebView2) — кнопки нет.
+                // Страница не ответила, сердечко ещё от прошлой песни, «пустая» песня между треками или ♥ нажали, пока читали, —
+                // оставляем как было: поправит перепроверка
+                if (lastTrack != song) songAt = Clock.Now;
+                if (!IsEmbedded) Liked = null;
+                else if (page.Known && !hold && clicks == likeClicks) Liked = page.Title == rawTitle ? page.Liked : null;
+                else if (!page.Known && Clock.Now - songAt > TimeSpan.FromSeconds(5)) Liked = null;   // так и не узнали — лучше без кнопки, чем с чужим состоянием
+                // Новая песня: сердечко на странице переключается на неё чуть позже, чем Windows узнаёт название, — перечитаем
+                if (IsEmbedded && lastTrack != song) RecheckLike();
                 IsPlaying = info.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
                 CanShuffle = info.Controls.IsShuffleEnabled;
                 CanRepeat = info.Controls.IsRepeatEnabled;
@@ -216,7 +227,7 @@ static class Media
 
     // Название, исполнитель и обложка (вызывается из Refresh, внутри gate).
     // Возвращает true, если началась другая песня — Refresh сообщит о ней после Release
-    static async Task<bool> UpdateTrack(GlobalSystemMediaTransportControlsSessionMediaProperties props, bool media)
+    static async Task<bool> UpdateTrack(GlobalSystemMediaTransportControlsSessionMediaProperties props, bool media, bool cover)
     {
         rawTitle = props.Title ?? "";
         Artist = props.Artist;
@@ -234,7 +245,7 @@ static class Media
 
         // Обложку перечитываем, только когда сменились данные трека (или её пока нет);
         // заменяем, только если картинка правда другая — иначе она бы мигала
-        if (media || newTrack || Cover == null)
+        if (media || newTrack || cover && Cover == null)
         {
             try { await LoadCover(props.Thumbnail); }
             // обложка не прочиталась — остальное (пауза, время) всё равно обновляем; у той же песни старую обложку оставляем
@@ -326,6 +337,32 @@ static class Media
             ShuffledByUs = true;   // повторное нажатие перетасует ещё раз — кнопка остаётся гореть
             Changed?.Invoke();
         }
+    }
+
+    // ♥ у песни встроенного YouTube Music: true — в «Понравившихся», false — нет, null — кнопки нет (играет другой плеер)
+    public static bool? Liked { get; private set; }
+
+    static int likeCheckId;   // номер последней перепроверки ♥: новая цепочка отменяет старую, как coverCheckId
+    static int likeClicks;    // сколько раз нажали ♥: ответ страницы, прочитанный до нажатия, кнопку уже не перекрашивает
+    static DateTime songAt;   // когда началась текущая песня (по Clock.Now)
+
+    // Сердечко сайт переключает на новую песню примерно через 0,6 с — первая перепроверка чуть позже
+    static void RecheckLike()
+    {
+        var id = ++likeCheckId;
+        foreach (var ms in new[] { 700, 1500, 4000 })
+            _ = Task.Delay(ms).ContinueWith(_ => { if (id == likeCheckId) _ = Refresh(false, false); });
+    }
+
+    // Нажимаем сердечко на странице, кнопку перекрашиваем сразу, а что стало на странице — читаем чуть позже
+    public static void ToggleLike()
+    {
+        if (!IsEmbedded || Liked is not bool liked) return;
+        likeClicks++;
+        PlayerWindow.Like(liked, RawTitle);
+        Liked = !liked;
+        Changed?.Invoke();
+        RecheckLike();
     }
 
     // Выкл → весь плейлист → одна песня → выкл

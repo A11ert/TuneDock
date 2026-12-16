@@ -116,6 +116,7 @@ public partial class MiniWindow : Window
         Loaded += async (_, _) =>
         {
             Tray.Start(ShowLibrary, () => userHidden = !userHidden, Exit);
+            Updates.Start();   // после значка: о новой версии сообщает он
             Hotkey.Start(ToggleQuick);
             SideButton.Start(ToggleQuick);   // то же окно по боковой кнопке мыши (если выбрана в настройках)
             ShowTrack();   // сразу «ничего не играет», даже если служба Windows ответит не скоро (или никогда)
@@ -160,6 +161,7 @@ public partial class MiniWindow : Window
 
         PlayButton.Content = Media.IsPlaying ? "" : "";   // пауза / play
         PlayButton.ToolTip = Loc.T(Media.IsPlaying ? "Pause" : "Play");
+        if (ShowLike(LikeButton)) Remarquee();   // кнопка появилась/пропала — название стало уже/шире, бегущая строка пересчитывает
         Tray.SetText(Media.Artist == "" ? Media.Title : Media.Title + " — " + Media.Artist);
     }
 
@@ -184,6 +186,22 @@ public partial class MiniWindow : Window
         b.Opacity = !available ? 0.25 : lit ? 1 : 0.6;
         // ничего не играет — просто название кнопки, винить браузер не за что
         b.ToolTip = available || !Media.HasPlayer ? Loc.T(name) : Loc.T("NotSupported");   // видна и на выключенной кнопке (ShowOnDisabled в XAML)
+    }
+
+    // ♥: есть только у встроенного YouTube Music; в «Понравившихся» — залитое сердце цвета акцента, нет — контур.
+    // Возвращает true, если кнопка появилась или пропала
+    public static bool ShowLike(System.Windows.Controls.Button b)
+    {
+        var v = Media.Liked is null ? Visibility.Collapsed : Visibility.Visible;
+        var toggled = b.Visibility != v;
+        b.Visibility = v;
+        var liked = Media.Liked == true;
+        b.Content = liked ? "" : "";   // HeartFill / Heart
+        if (liked) b.SetResourceReference(System.Windows.Controls.Control.ForegroundProperty, "Accent");
+        else b.ClearValue(System.Windows.Controls.Control.ForegroundProperty);
+        b.Opacity = liked ? 1 : 0.6;   // как у выключенных повтора и перемешивания
+        b.ToolTip = Loc.T(liked ? "Unlike" : "Like");
+        return toggled;
     }
 
     void SetTexts()
@@ -461,6 +479,7 @@ public partial class MiniWindow : Window
     // Кнопку перекрасит ShowTrack по Media.Changed (горит, пока очередь перемешана — Media.ShuffledByUs)
     void OnShuffle(object s, RoutedEventArgs e) => Media.ToggleShuffle();
     void OnRepeat(object s, RoutedEventArgs e) => Media.CycleRepeat();
+    void OnLike(object s, RoutedEventArgs e) => Media.ToggleLike();
     void OnPrev(object s, RoutedEventArgs e) => Media.Previous();
     void OnPlay(object s, RoutedEventArgs e) => Media.PlayPause();
     void OnNext(object s, RoutedEventArgs e) => Media.Next();

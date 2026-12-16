@@ -284,8 +284,11 @@ public partial class LibraryWindow : Window
         Theme.StyleButton(NowPlay, main: true, lit: false);   // вид кнопок — как в мини-плеере
         Theme.StyleButton(NowPrev, main: false, lit: false);
         Theme.StyleButton(NowNext, main: false, lit: false);
+        Theme.StyleButton(NowLike, main: false, lit: false);   // кружок, как у соседних кнопок (цвет сердечка ставит ShowLike — после)
+        MiniWindow.ShowLike(NowLike);
     }
 
+    void OnLike(object s, RoutedEventArgs e) => Media.ToggleLike();
     void OnPrev(object s, RoutedEventArgs e) => Media.Previous();
     void OnPlay(object s, RoutedEventArgs e) => Media.PlayPause();
     void OnNext(object s, RoutedEventArgs e) => Media.Next();

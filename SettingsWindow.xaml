@@ -431,6 +431,20 @@
                                 </StackPanel>
                             </DockPanel>
                         </Border>
+                        <!-- Новая версия на GitHub (раз в день). Нашлась — кнопка «Скачать» открывает страницу релиза -->
+                        <Border Style="{StaticResource SettingCard}">
+                            <DockPanel>
+                                <TextBlock Text="&#xE895;" Style="{StaticResource CardIcon}"/>
+                                <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" Tag="CheckUpdates" VerticalAlignment="Center"/>
+                                <Border x:Name="UpdatePill" Style="{StaticResource Pill}" Margin="0,0,12,0" Visibility="Collapsed">
+                                    <Button x:Name="UpdateButton" Style="{StaticResource KeyButton}" Click="OnUpdate"/>
+                                </Border>
+                                <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                    <TextBlock Text="{DynamicResource L.CheckUpdates}" TextWrapping="Wrap"/>
+                                    <TextBlock x:Name="VersionNote" Foreground="{DynamicResource Fg2}" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
                     </StackPanel>
                 </Grid>
             </ScrollViewer>

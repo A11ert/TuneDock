@@ -137,6 +137,15 @@ static class Loc
                                "В браузере и большинстве программ она перестанет работать как «назад» / «вперёд». Выберите кнопку, которая в игре ни на что не назначена."),
         ["MouseBack"] = ("Back", "Назад"),
         ["MouseForward"] = ("Forward", "Вперёд"),
+        ["CheckUpdates"] = ("Check for updates", "Проверять обновления"),
+        ["VersionNow"] = ("Version {0}", "Версия {0}"),
+        ["UpdateAvailable"] = ("Version {0} is available", "Доступна версия {0}"),
+        ["UpdateDownload"] = ("Download {0}", "Скачать {0}"),
+        ["UpdateNotice"] = ("Click to open the download page", "Нажмите, чтобы открыть страницу загрузки"),
+
+        // ♥ у песни встроенного YouTube Music
+        ["Like"] = ("Like", "Нравится"),
+        ["Unlike"] = ("Remove from Liked music", "Убрать из понравившихся"),
     };
 
     public static string T(string key) =>

@@ -15,6 +15,8 @@ static class Tray
     public static void Start(Action showLibrary, Action toggleMini, Action exit)
     {
         var menu = new ContextMenuStrip();
+        var update = menu.Items.Add("", null, (_, _) => Updates.OpenPage());   // «Доступна версия …» — только когда она есть
+        update.Font = new Font(update.Font, FontStyle.Bold);
         var playlists = menu.Items.Add("", null, (_, _) => showLibrary());
         var toggle = menu.Items.Add("", null, (_, _) => toggleMini());
         var settings = menu.Items.Add("", null, (_, _) => SettingsWindow.Open());
@@ -24,6 +26,8 @@ static class Tray
         // Тексты пунктов — на языке из настроек; обновляем каждый раз перед показом меню
         menu.Opening += (_, _) =>
         {
+            update.Visible = Updates.Available != null;
+            update.Text = string.Format(Loc.T("UpdateAvailable"), Updates.Available);
             playlists.Text = Loc.T("Playlists");
             toggle.Text = Loc.T("TrayToggle");
             settings.Text = Loc.T("Settings");
@@ -34,6 +38,7 @@ static class Tray
 
         icon = new NotifyIcon { Icon = MakeIcon(), Text = "TuneDock", ContextMenuStrip = menu, Visible = true };
         icon.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) showLibrary(); };
+        icon.BalloonTipClicked += (_, _) => Updates.OpenPage();   // уведомление у нас одно — о новой версии
 
         // Тема панели задач сменилась — перерисовываем значок (только если цвет панели правда другой:
         // Theme.Changed приходит и на любую настройку, лишний раз новый значок не создаём)
@@ -51,6 +56,9 @@ static class Tray
     {
         if (icon != null) icon.Text = text.Length > 63 ? text[..60] + "..." : text;
     }
+
+    // Уведомление Windows от значка (в игре Windows обычно не показывает его поверх, а кладёт в центр уведомлений)
+    public static void Notify(string title, string text) => icon?.ShowBalloonTip(10000, title, text, ToolTipIcon.None);
 
     public static void Stop() => icon?.Dispose();
 

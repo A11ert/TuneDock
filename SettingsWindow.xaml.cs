@@ -27,12 +27,13 @@ public partial class SettingsWindow : Window
         KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
         PreviewKeyDown += OnRecordKey;
         Deactivated += (_, _) => StopRecording();   // ушли в другое окно, не нажав сочетание — отмена
-        Closed += (_, _) => { StopRecording(); instance = null; Settings.Changed -= Sync; };
+        Closed += (_, _) => { StopRecording(); instance = null; Settings.Changed -= Sync; Updates.Found -= ShowUpdate; };
         Loaded += (_, _) =>
         {
             Connect(Root);
             Sync();
             Settings.Changed += Sync;   // настройку поменяли не здесь (например, перетащили виджет) — показываем новое
+            Updates.Found += ShowUpdate;   // новая версия нашлась, пока окно открыто
         };
     }
 
@@ -83,7 +84,20 @@ public partial class SettingsWindow : Window
         foreach (var s in syncers) s();
         syncing = false;
         ShowHotkey();   // и на смену языка
+        ShowUpdate();
     }
+
+    // Своя версия; есть новее — кнопка «Скачать …»
+    void ShowUpdate()
+    {
+        var v = Updates.Available;
+        VersionNote.Text = string.Format(Loc.T("VersionNow"), Updates.Current)
+                         + (v == null ? "" : " · " + string.Format(Loc.T("UpdateAvailable"), v));
+        UpdatePill.Visibility = v == null ? Visibility.Collapsed : Visibility.Visible;
+        UpdateButton.Content = string.Format(Loc.T("UpdateDownload"), v);
+    }
+
+    void OnUpdate(object s, RoutedEventArgs e) => Updates.OpenPage();
 
     // --- Горячая клавиша ---
     bool recording;   // ждём, какое сочетание нажмут
