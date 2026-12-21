@@ -48,6 +48,16 @@ public partial class PlayerWindow : Window
             if (e.Uri.StartsWith("https://") || e.Uri.StartsWith("http://"))
                 try { Process.Start(new ProcessStartInfo(e.Uri) { UseShellExecute = true }); } catch { }
         };
+        // Программа открывает новую ссылку, пока играет музыка, — сайт спрашивает «Покинуть сайт?». Окно плеера за экраном,
+        // вопроса никто не видит, а пока на него не ответят, страница стоит целиком (21.12: песня застыла на 0:00, а Windows писала «играет»).
+        // Уходим без вопроса — всегда, и в открытом окне YouTube Music (F5, «Назад», поиск из «My music» во время музыки сменят
+        // страницу сразу): почти все такие переходы делает сама программа, а «Остаться» на месте поиска было бы ещё хуже.
+        // Остальные окна сайта (alert, confirm) не показываем: без ответа они так же остановили бы страницу (оба сайта ими не пользуются)
+        Web.CoreWebView2.Settings.AreDefaultScriptDialogsEnabled = false;
+        Web.CoreWebView2.ScriptDialogOpening += (_, e) =>
+        {
+            if (e.Kind == CoreWebView2ScriptDialogKind.Beforeunload) e.Accept();
+        };
         // Страница хоть раз звучала — браузер уже разрешил ей грузить музыку и спрятанной (см. KickPlay). Старый Runtime без события — не знаем
         try { Web.CoreWebView2.IsDocumentPlayingAudioChanged += (_, _) => { if (Audible()) heard = true; }; } catch { }
         Web.CoreWebView2.Navigate("https://music.youtube.com/");
@@ -139,8 +149,8 @@ public partial class PlayerWindow : Window
     }
 
     // Видео на странице: время песни (-1 — видео нет или страница не ответила за 3 с) и стоит ли оно;
-    // что YouTube Music сам сообщает Windows (название, "playing"/"paused") и есть ли сеть
-    async Task<(double Time, bool Paused, string Title, string State, bool Online)> Probe()
+    // что YouTube Music сам сообщает Windows (название, "playing"/"paused") и есть ли сеть. Answered = false — страница не ответила
+    async Task<(double Time, bool Paused, string Title, string State, bool Online, bool Answered)> Probe()
     {
         try
         {
@@ -150,9 +160,9 @@ public partial class PlayerWindow : Window
                 .WaitAsync(TimeSpan.FromSeconds(3));
             using var doc = System.Text.Json.JsonDocument.Parse(json);
             var r = doc.RootElement;
-            return (r[0].GetDouble(), r[1].GetBoolean(), r[2].GetString() ?? "", r[3].GetString() ?? "", r[4].GetBoolean());
+            return (r[0].GetDouble(), r[1].GetBoolean(), r[2].GetString() ?? "", r[3].GetString() ?? "", r[4].GetBoolean(), true);
         }
-        catch { return (-1, true, "", "", true); }
+        catch { return (-1, true, "", "", true, false); }
     }
 
     // Нажать play у видео, которое стоит в самом начале песни (паузу посреди песни не перебиваем)
@@ -171,16 +181,18 @@ public partial class PlayerWindow : Window
     // 3–4 при стоящем времени — не выходит звук; paused при session "playing" — застрял сам YouTube Music
     async Task LogStuck(string what)
     {
+        string page;
         try
         {
-            var page = await Web.CoreWebView2.ExecuteScriptAsync(
+            page = await Web.CoreWebView2.ExecuteScriptAsync(
                 "(() => { const v = document.querySelector('video'); return { vis: document.visibilityState, load: document.readyState," +
                 " online: navigator.onLine, session: navigator.mediaSession.playbackState, videos: document.querySelectorAll('video').length," +
                 " v: v && { paused: v.paused, ready: v.readyState, net: v.networkState, t: v.currentTime, muted: v.muted, vol: v.volume, err: v.error?.code ?? 0 } }; })()")
                 .WaitAsync(TimeSpan.FromSeconds(3));
-            App.Log(new Exception($"{what}: звук {(Audible() ? "есть" : "нет")}, Windows: {(Media.IsEmbedded ? (Media.IsPlaying ? "играет" : "пауза") : "не наш плеер")}, {page}, {Web.CoreWebView2.Source}"));
         }
-        catch { }
+        catch { page = "страница не ответила"; }   // раньше тогда не писалось ничего — и застрявшую страницу было не видно
+        try { App.Log(new Exception($"{what}: звук {(Audible() ? "есть" : "нет")}, Windows: {(Media.IsEmbedded ? (Media.IsPlaying ? "играет" : "пауза") : "не наш плеер")}, {page}, {Web.CoreWebView2.Source}")); }
+        catch { }   // браузер плеера закрылся
     }
 
     // Страница показана, пока песня правда не пойдёт; пошла — прячем (окно за экраном или свёрнуто).
@@ -246,6 +258,7 @@ public partial class PlayerWindow : Window
     int stuck;              // сколько проверок подряд «играет», а время стоит
     double lastAt = -1;     // время песни на прошлой проверке (-1 — видео стояло или его не было)
     string reloaded = "";   // какую песню сторож уже открывал заново
+    int unanswered;         // сколько проверок подряд страница не отвечала (3 подряд, ~15 с, — пишем в error.log один раз)
 
     async void CheckSound()
     {
@@ -254,9 +267,16 @@ public partial class PlayerWindow : Window
         try
         {
             // старт ведёт KickPlay, окно открыто (страницу видно), наш плеер не играет или звук есть — всё в порядке
-            if (kicking != 0 || !Parked || !Media.IsEmbedded || !Media.IsPlaying || Audible()) { stuck = 0; lastAt = -1; return; }
+            if (kicking != 0 || !Parked || !Media.IsEmbedded || !Media.IsPlaying || Audible()) { stuck = 0; lastAt = -1; unanswered = 0; return; }
             var mine = playId;
             var p = await Probe();
+            // Страница не отвечает (что-то её остановило) — помочь ей отсюда нечем, но в журнале это должно быть видно
+            if (!p.Answered)
+            {
+                if (++unanswered == 3) App.Log(new Exception($"Страница плеера не отвечает ~15 с: звука нет, Windows: играет, {Web.CoreWebView2.Source}"));
+                stuck = 0; return;
+            }
+            unanswered = 0;
             bool frozen = p.Paused || lastAt >= 0 && p.Time - lastAt < 0.5;   // видео стоит / его нет, или время не сдвинулось с прошлой проверки
             lastAt = p.Paused ? -1 : p.Time;
             // время идёт (тихое место, громкость 0); страница не показывает ту песню, что Windows считает нашей (у программ на WebView2
