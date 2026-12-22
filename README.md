@@ -7,6 +7,10 @@
   and plays YouTube Music without a browser tab.
 </p>
 
+<p align="center">
+  <a href="https://github.com/A11ert/TuneDock/releases"><img src="https://img.shields.io/github/downloads/A11ert/TuneDock/total?label=downloads" alt="Downloads"></a>
+</p>
+
 <p align="center"><a href="#на-русском">Русский</a></p>
 
 <p align="center">
