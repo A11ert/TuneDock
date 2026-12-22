@@ -24,6 +24,7 @@ public partial class MiniWindow : Window
 
     LibraryWindow? library;
     BarWindow? bar;            // виджет в панели задач (есть, только когда плеер «в панели»)
+    LyricsWindow? lyrics;      // панель с текстом песни над плеером или виджетом
     DateTime libraryClosedAt, mouseNearAt;
     bool userHidden, dragging, gone, fullscreen, fullscreenRaw;
     DateTime? noFullscreenSince;   // с какого момента игры на весь экран нет (для плавного возвращения)
@@ -67,12 +68,9 @@ public partial class MiniWindow : Window
             Glass.Apply(this);
             Glass.NoActivate(this);   // клик по мини-окну не забирает фокус у большого окна
         };
-        volumeHint = new VolumeHint(ArtistText, () => Anim.Line(ArtistText, ArtistBox, restart: true));
+        volumeHint = new VolumeHint(ArtistText);
         MouseWheel += (_, e) => volumeHint.Wheel(e);   // колесо над плеером — громкость
         Media.Changed += () => Dispatcher.BeginInvoke(ShowTrack);
-        // поют следующую строчку. Окно спрятано в стене — длинную строчку не прокручиваем (кадров там не видно), выедет — прокрутим
-        Lyrics.LineChanged += () => { if (!volumeHint.Showing) Anim.Line(ArtistText, ArtistBox, restart: true, still: tucked); };
-        ArtistBox.SizeChanged += (_, e) => { if (e.WidthChanged && !volumeHint.Showing) Anim.Line(ArtistText, ArtistBox, restart: true, still: tucked); };
         Media.TrackChanged += () => Dispatcher.BeginInvoke(OnTrackChanged);
         marqueeKey = MarqueeKey();
         Settings.Changed += () =>
@@ -121,6 +119,7 @@ public partial class MiniWindow : Window
             Tray.Start(ShowLibrary, () => userHidden = !userHidden, Exit);
             Updates.Start();   // после значка: о новой версии сообщает он
             Lyrics.Start();
+            lyrics = new LyricsWindow();
             Hotkey.Start(ToggleQuick);
             SideButton.Start(ToggleQuick);   // то же окно по боковой кнопке мыши (если выбрана в настройках)
             ShowTrack();   // сразу «ничего не играет», даже если служба Windows ответит не скоро (или никогда)
@@ -211,7 +210,7 @@ public partial class MiniWindow : Window
     void SetTexts()
     {
         TitleText.Text = Media.Title;
-        if (!volumeHint.Showing) Anim.Line(ArtistText, ArtistBox, still: tucked);   // крутят колесо — исполнителя вернёт VolumeHint
+        if (!volumeHint.Showing) ArtistText.Text = Media.Artist;   // крутят колесо — исполнителя вернёт VolumeHint
         Remarquee();
     }
 
@@ -233,7 +232,6 @@ public partial class MiniWindow : Window
         tucked = v;
         UpdateEq();
         Remarquee();
-        if (!v && !volumeHint.Showing) Anim.Line(ArtistText, ArtistBox, restart: true);   // выехали — длинная строчка песни поедет
         if (!v) UpdateProgress();   // выезжаем — полоска сразу свежая, не ждём следующего обновления
     }
 
@@ -274,6 +272,16 @@ public partial class MiniWindow : Window
             // вернуть ли игру, не вылезаем: она скоро вернётся. Не вернулась — покажемся сразу после этого
             fullscreen = Settings.Current.HideInFullscreen
                 && (fullscreenRaw || (fullscreen && (!calm || library is { Quick: true } || LibraryWindow.Returning)));
+        }
+        // Текст песни — над тем, что видно: виджетом в панели задач или мини-плеером. В игре, в стене, под плейлистами и спрятанным через трей — нет
+        if (lyrics != null)
+        {
+            var onBar = dock == Side.Taskbar && bar != null;
+            // заезжает в стену — гаснет сразу, а не уезжает туда вместе с плеером (формулы те же, что в WantedLeft)
+            var area = SystemParameters.WorkArea;
+            var go = WantedLeft();
+            var toWall = dock == Side.Right ? go == area.Right - Peek : dock == Side.Left && go == area.Left - Width + Peek;
+            lyrics.Follow(onBar ? bar! : this, !userHidden && !fullscreen && library == null && (onBar || !gone && !tucked && !toWall), onBar ? 1 : Zoom.ScaleX);
         }
         if (dragging) return;
 
@@ -413,7 +421,7 @@ public partial class MiniWindow : Window
     DateTime trackAt;   // когда началась показанная песня — прошлый фон держим не дольше 6 с
 
     // Маска «края растворяются»: в центре обложка видна целиком, к краям — исчезает
-    static readonly System.Windows.Media.Brush EdgeFade = MakeEdgeFade();
+    public static readonly System.Windows.Media.Brush EdgeFade = MakeEdgeFade();   // и у панели с текстом песни
     static System.Windows.Media.Brush MakeEdgeFade()
     {
         var b = new System.Windows.Media.RadialGradientBrush(

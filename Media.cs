@@ -65,7 +65,81 @@ static class Media
         }
         catch (Exception e) { App.Log(e); }
         Attach();
+        watch = new System.Threading.Timer(_ => Watch(), null, 2000, 2000);
     }
+
+    // Сторож. Windows иногда не присылает событие о смене песни (или плеер тихо закрыл свою сессию и открыл новую,
+    // а событие о новой не пришло) — и на экране минутами висела прошлая песня, хотя играла уже другая.
+    // Раз в 2 с сверяем показанное с Windows. Чиним, только если одно и то же расхождение держится 3 проверки подряд (4+ с):
+    // обычная смена песни (пауза между сессиями + 1,5 с ожидания в OnCurrentChanged + чтение обложки) столько не длится
+    static System.Threading.Timer? watch;   // держим ссылку, иначе таймер соберёт сборщик мусора
+    static int watching, misses, watchLogs;
+    static string? missKey, fixedKey;
+    static DateTime watchPause;
+
+    static async void Watch()
+    {
+        if (manager == null || Clock.Now < watchPause || Interlocked.Exchange(ref watching, 1) == 1) return;   // прошлая проверка ещё идёт
+        try
+        {
+            if (gate.CurrentCount == 0) return;   // обновление уже идёт — оно и поправит
+            var (key, fix) = await Mismatch();
+            if (key == null || key == fixedKey)   // всё сходится — или это расхождение уже чинили, и починка не помогла: не крутимся по кругу
+            {
+                misses = 0; missKey = null;
+                if (key == null) fixedKey = null;
+                return;
+            }
+            if (key != missKey) { missKey = key; misses = 1; return; }
+            if (++misses < 3) return;
+            misses = 0; missKey = null; fixedKey = key;
+            if (watchLogs++ < 3)   // чтобы было видно, что события Windows пропадают, но журнал не засорять
+                App.Log(new Exception($"Песня на экране не обновилась сама: показано «{rawTitle}»{(IsPlaying ? ", играет" : "")}, у Windows {key} — обновили"));
+            if (fix) Attach(); else _ = Refresh();
+        }
+        catch (TimeoutException) { watchPause = Clock.Now.AddSeconds(30); }   // служба Windows подвисла — не засыпаем её запросами
+        catch { }
+        finally { watching = 0; }
+    }
+
+    // Чем показанное расходится с Windows: null — ничем; иначе описание и что делать (true — подключиться заново, false — перечитать)
+    static async Task<(string?, bool)> Mismatch()
+    {
+        var shown = session;
+        if (shown != null)
+        {
+            // показанный плеер: живой ли и не пропустили ли мы его собственные события
+            GlobalSystemMediaTransportControlsSessionMediaProperties props;
+            bool playing;
+            try
+            {
+                playing = shown.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+                props = await shown.TryGetMediaPropertiesAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3));
+            }
+            catch (TimeoutException) { throw; }
+            catch { return ("«плеер закрылся»", true); }   // сессия закрыта — чтение из неё падает
+            var song = props.Title + "|" + props.Artist;
+            if (!string.IsNullOrEmpty(props.Title) && song != lastTrack) return ($"«{props.Title}»{(playing ? ", играет" : "")}", false);   // «пустую» между песнями не считаем
+            if (playing != IsPlaying) return ($"«{props.Title}»{(playing ? ", играет" : ", пауза")}", false);
+            if (playing) return (null, false);   // показанный играет и всё совпадает — другие плееры не трогаем
+        }
+        // Показанный стоит (или его нет). Другая играющая песня считается, только если её считает главной сама Windows
+        // или она из той же программы (плеер сменил сессию): иначе после паузы виджет перескакивал бы на чужое видео в браузере
+        var current = manager!.GetCurrentSession();
+        var other = current != null && IsPlayingNow(current) ? current
+                  : manager.GetSessions().FirstOrDefault(s => IsPlayingNow(s) && (shown == null || s.SourceAppUserModelId == shown.SourceAppUserModelId));
+        if (other == null) return (null, false);
+        var p = await other.TryGetMediaPropertiesAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3));
+        if (string.IsNullOrEmpty(p.Title) || shown != null && p.Title + "|" + p.Artist == lastTrack && IsPlaying) return (null, false);
+        return ($"играет «{p.Title}»", true);
+    }
+
+#if DEBUG
+    // для проверки сторожа: TUNEDOCK_TEST_NOEVENTS=1 — делаем вид, что Windows не присылает события
+    static readonly bool noEvents = Environment.GetEnvironmentVariable("TUNEDOCK_TEST_NOEVENTS") == "1";
+#else
+    static readonly bool noEvents = false;
+#endif
 
     static int switchId;   // номер последней смены плеера: старое отложенное решение не перебивает новое
 
@@ -76,6 +150,7 @@ static class Media
     // сессию и открывает новую — без ожидания на 0,2–1,3 с мелькало «ничего не играет»
     static void OnCurrentChanged()
     {
+        if (noEvents) return;
         var id = ++switchId;
         GlobalSystemMediaTransportControlsSession? next = null;
         try { next = Pick(); } catch { }   // тот же выбор, что сделает Attach
@@ -140,9 +215,9 @@ static class Media
     }
 
     // Пауза и время не меняют обложку — её перечитываем только на событие «сменились данные трека»
-    static void OnMedia(GlobalSystemMediaTransportControlsSession s, MediaPropertiesChangedEventArgs e) => _ = Refresh(true);
-    static void OnPlayback(GlobalSystemMediaTransportControlsSession s, PlaybackInfoChangedEventArgs e) => _ = Refresh(false);
-    static void OnTimeline(GlobalSystemMediaTransportControlsSession s, TimelinePropertiesChangedEventArgs e) => _ = Refresh(false);
+    static void OnMedia(GlobalSystemMediaTransportControlsSession s, MediaPropertiesChangedEventArgs e) { if (!noEvents) _ = Refresh(true); }
+    static void OnPlayback(GlobalSystemMediaTransportControlsSession s, PlaybackInfoChangedEventArgs e) { if (!noEvents) _ = Refresh(false); }
+    static void OnTimeline(GlobalSystemMediaTransportControlsSession s, TimelinePropertiesChangedEventArgs e) { if (!noEvents) _ = Refresh(false); }
 
     // При смене песни события приходят пачкой из разных потоков — обновляем по одному, иначе потоки путают трек и обложку
     static readonly SemaphoreSlim gate = new(1, 1);

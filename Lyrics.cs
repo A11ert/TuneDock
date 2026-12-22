@@ -10,10 +10,10 @@ using System.Windows.Threading;
 
 namespace TuneDock;
 
-// Текст песни: на месте исполнителя (мини-плеер и виджет) — строчка, которую сейчас поют. Только если включено в настройках:
+// Текст песни для панели над плеером (LyricsWindow): строчки и какую из них сейчас поют. Только если включено в настройках:
 // текст ищем на LRCLIB (lrclib.net, бесплатно, без ключа) — туда уходят название, исполнитель (или канал) и длина того,
 // что играет в Windows: в любом плеере, видео в браузере тоже. Ищем, только пока играет, а не стоит на паузе.
-// Нужен текст со временем каждой строчки: без времени, песня без слов или ничего не нашли — остаётся исполнитель.
+// Нужен текст со временем каждой строчки: без времени, песня без слов или ничего не нашли — панели нет.
 // Найденное лежит в %AppData%\TuneDock\lyrics, и эту песню больше не ищем; «не нашли» — ищем снова через неделю;
 // не ответил сервер — повторяем через 20 с (или когда LRCLIB разрешит), до двух раз, потом — когда песня заиграет снова
 static class Lyrics
@@ -26,14 +26,15 @@ static class Lyrics
         Timeout = TimeSpan.FromSeconds(8)
     };
 
-    public static event Action? LineChanged;            // началась другая строчка, или вместо неё снова исполнитель (в UI-потоке)
-    public static string? Line { get; private set; }    // что поют сейчас; null — показываем исполнителя
-    public static double LineLeft { get; private set; } // сколько секунд строчка ещё будет видна (для прокрутки длинной)
-    public static string Second => Line ?? Media.Artist;   // вторая строчка мини-плеера и виджета
+    public static event Action? Changed;                // другой текст (или его не стало) или другая строчка (в UI-потоке)
+    public static string[]? Texts { get; private set; } // строчки песни без пустых (проигрышей); null — текста нет
+    public static int Current { get; private set; } = -1;   // какую из Texts поют сейчас; -1 — никакую (вступление, проигрыш)
+    public static int Upcoming { get; private set; }    // у какой строчки стоять панели: которую поют, а в проигрыше — следующую
 
     static (double At, string Text)[]? lines;   // строчки текущей песни по времени; null — текста нет
-    static double hold;                         // дольше этого строчку не держим: дальше проигрыш — снова исполнитель
-    static int shown = -1;                      // какая строчка сейчас видна (-1 — исполнитель)
+    static double hold;                         // дольше этого строчку не держим: дальше проигрыш
+    static double[] starts = [], ends = [];     // когда каждую из Texts начинают и перестают петь
+    static string[]? shownTexts;                // для какого текста уже сообщили Changed
     static string song = "";                    // для какой песни lines: название|исполнитель|длина ("" — текст не нужен)
     static (string Title, string Artist, double Len) want;   // из чего собран song: искать надо именно это, а не то, что в Media уже сейчас
     static string asked = "";                   // для какой песни поиск уже начали
@@ -73,11 +74,14 @@ static class Lyrics
             song = key;
             want = (Media.RawTitle, Media.Artist, Math.Round(len));
             lines = null;
+            Build();
             asked = "";
             retries = 0;
             loading?.Cancel();
             settle.Stop();
             settle.Interval = Settle;
+            // Песня уже есть в кэше — ничего не отправляем, поэтому текст сразу, без паузы на листание (и на паузе тоже)
+            if (song != "" && Cached(song) != null) Find();
         }
         // ищем только то, что правда играет: пауза в браузере при запуске программы — не повод отправлять название
         if (song != "" && asked != song && Media.IsPlaying && !settle.IsEnabled) settle.Start();
@@ -111,39 +115,48 @@ static class Lyrics
         }
         try { (lines, hold) = Parse(lrc, len); }
         catch { lines = null; }   // кривой текст (его пишут люди) — просто без текста
+        Build();
         Show();
     }
 
-    // Какая строчка сейчас: последняя, что уже началась. Дальше не поют дольше hold (проигрыш, конец песни) — снова исполнитель
+    // Строчки для панели: пустые (проигрыш) выкидываем — они нужны только чтобы знать, когда кончилась предыдущая.
+    // Строчку перестают петь, когда началась следующая, но не позже чем через hold (дальше проигрыш или конец песни)
+    static void Build()
+    {
+        if (lines == null) { Texts = null; starts = ends = []; return; }
+        var all = lines;
+        var idx = Enumerable.Range(0, all.Length).Where(k => all[k].Text != "").ToArray();
+        starts = idx.Select(k => all[k].At).ToArray();
+        ends = idx.Select(k => Math.Min(k + 1 < all.Length ? all[k + 1].At : double.MaxValue, all[k].At + hold)).ToArray();
+        Texts = idx.Select(k => all[k].Text).ToArray();
+    }
+
+    // Какую строчку поют сейчас: последнюю, что уже началась и ещё не кончилась. Проигрыш — никакую, панель стоит у следующей
     static void Show()
     {
         timer.Stop();
-        int now = -1;
-        double left = 0;
-        if (lines != null && song != "")
+        int now = -1, near = 0;
+        if (Texts != null)
         {
             var pos = Media.Position.TotalSeconds + Lead;
-            int lo = 0, hi = lines.Length - 1, i = -1;
-            while (lo <= hi) { var mid = (lo + hi) / 2; if (lines[mid].At <= pos) { i = mid; lo = mid + 1; } else hi = mid - 1; }
-            var next = i + 1 < lines.Length ? lines[i + 1].At : double.MaxValue;   // когда что-то сменится
-            if (i >= 0 && lines[i].Text != "")
-            {
-                var end = Math.Min(next, lines[i].At + hold);
-                if (pos < end) { now = i; next = end; }
-            }
-            left = next - pos;
+            int lo = 0, hi = starts.Length - 1, i = -1;
+            while (lo <= hi) { var mid = (lo + hi) / 2; if (starts[mid] <= pos) { i = mid; lo = mid + 1; } else hi = mid - 1; }
+            double next;   // когда что-то сменится
+            if (i >= 0 && pos < ends[i]) { now = near = i; next = ends[i]; }
+            else { near = Math.Min(i + 1, Texts.Length - 1); next = i + 1 < starts.Length ? starts[i + 1] : double.MaxValue; }
             // Ждём до смены, но не дольше секунды: песню могли перемотать
             if (Media.IsPlaying && next < double.MaxValue)
             {
-                timer.Interval = TimeSpan.FromSeconds(Math.Clamp(left, 0.05, 1));
+                timer.Interval = TimeSpan.FromSeconds(Math.Clamp(next - pos, 0.05, 1));
                 timer.Start();
             }
         }
-        LineLeft = now >= 0 ? left : 0;
-        if (now == shown) return;   // по номеру, а не по тексту: одну и ту же строчку часто поют два раза подряд
-        shown = now;
-        Line = now >= 0 ? lines![now].Text : null;
-        LineChanged?.Invoke();
+        // по номеру, а не по тексту: одну и ту же строчку часто поют два раза подряд
+        if (Texts == shownTexts && now == Current && near == Upcoming) return;
+        shownTexts = Texts;
+        Current = now;
+        Upcoming = near;
+        Changed?.Invoke();
     }
 
     // Ищем текст со временем строчек. Сначала точный запрос (название, исполнитель, длина ±2 с) — для названия как есть

@@ -6,23 +6,21 @@ using System.Windows.Threading;
 
 namespace TuneDock;
 
-// Колесо мыши над мини-плеером или виджетом меняет громкость. На месте исполнителя (или строчки песни) на секунду видно,
+// Колесо мыши над мини-плеером или виджетом меняет громкость. На месте исполнителя на секунду видно,
 // что поменяли: нота — громкость музыки, динамик — общая громкость Windows, и сколько стало процентов
 sealed class VolumeHint
 {
     static readonly FontFamily Icons = new("Segoe Fluent Icons, Segoe MDL2 Assets");
 
     readonly TextBlock text;
-    readonly Action restore;   // вернуть исполнителя (или строчку песни)
     readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromMilliseconds(1200) };
 
     public bool Showing => timer.IsEnabled;   // пока видна громкость — исполнителя на это место не пишем
 
-    public VolumeHint(TextBlock text, Action restore)
+    public VolumeHint(TextBlock text)
     {
         this.text = text;
-        this.restore = restore;
-        timer.Tick += (_, _) => { timer.Stop(); restore(); };   // время вышло — снова исполнитель (или строчка песни)
+        timer.Tick += (_, _) => { timer.Stop(); text.Text = Media.Artist; };   // время вышло — снова исполнитель
     }
 
     int pending;   // прокрутка, которую ещё не применили
@@ -45,7 +43,6 @@ sealed class VolumeHint
         var delta = pending;
         pending = 0;
         if (Volume.Wheel(delta) is not var (music, percent)) return;   // тачпад: шаг ещё не набрался
-        Anim.ResetLine(text);   // длинная строчка песни могла ехать — громкость пишем с начала строки
         text.Inlines.Clear();
         text.Inlines.Add(new Run(music ? "" : "") { FontFamily = Icons, FontSize = text.FontSize - 2 });
         text.Inlines.Add(new Run($"  {percent}%"));

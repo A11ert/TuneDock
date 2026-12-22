@@ -42,8 +42,10 @@
   Works over windowed and borderless games. A game in exclusive fullscreen may minimize while the window is open; it comes back
   when you close the window (keys, side button, Esc or a click on the desktop). To keep it on screen, switch the game to borderless
   or turn off its "minimize on focus loss" option (osu!: Settings → Graphics → Layout → *Minimise osu! when switching to another app*).
-- **Song lyrics** (off by default): in the mini player and the taskbar widget, the line being sung takes the artist's place.
-  Lyrics come from [LRCLIB](https://lrclib.net); between verses and for songs it doesn't have, the artist is shown. Turn it on in Settings → Mini player.
+- **Song lyrics** (off by default): a panel above the mini player or the taskbar widget, with the same background as the player (blurred cover), shows four lines of the song —
+  the one being sung is bright, and the text scrolls up as the song goes on. Clicks pass through the panel; it fades out on pause,
+  during games and while My music is open. Lyrics come from [LRCLIB](https://lrclib.net); for songs it doesn't have, there is no panel.
+  Turn it on in Settings → Mini player.
 - **Track change notification** at the top or bottom of the screen (left, center or right), for 2, 3 or 5 seconds; can be turned off.
 - **Hides during games and fullscreen video** and reappears when you exit them.
 - The mini player, taskbar widget and notification live on the main screen; on a multi-monitor setup they stay there.
@@ -93,7 +95,7 @@
 - To check for a new version, TuneDock asks `api.github.com` for the number of the latest TuneDock release about a minute after it starts and then once a day (if GitHub can't be reached, it tries again an hour later).
   The request carries only the TuneDock version; like any website, GitHub sees your IP address.
   Settings → System → *Check for updates* turns this off.
-- With *Song lyrics instead of the artist* on (off by default), TuneDock asks `lrclib.net` for the lyrics of whatever is playing
+- With *Song lyrics above the player* on (off by default), TuneDock asks `lrclib.net` for the lyrics of whatever is playing
   in Windows' media controls — any player, videos in your browser included — once it has played for a moment:
   the request carries its title, artist (or channel), length and the TuneDock version; like any website, LRCLIB sees your IP address.
   Lyrics it finds are kept in `%AppData%\TuneDock\lyrics` and that song isn't asked for again; one it didn't find is asked again
@@ -139,7 +141,7 @@ dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=
 | `Fullscreen.cs` | detects games and fullscreen video |
 | `Tray.cs`, `Autostart.cs` | tray icon and its menu, *Start with Windows* |
 | `Updates.cs` | checks GitHub for a new version |
-| `Lyrics.cs` | song lyrics from LRCLIB, the line being sung |
+| `Lyrics.cs`, `LyricsWindow.xaml(.cs)` | song lyrics from LRCLIB and the panel above the player |
 | `Cache.cs` | playlists and songs saved on disk |
 | `App.xaml(.cs)` | shared styles, single instance, error log |
 | `Loc.cs` | English and Russian texts |
@@ -183,11 +185,12 @@ TuneDock — мини-плеер для Windows 11 поверх всех око�
 **♥ у названия песни** (в мини-плеере и в окне у мыши) добавляет играющую песню в «Понравившуюся музыку» или убирает её.
 Сердечко видно, только когда играет встроенный YouTube Music и вы вошли в аккаунт.
 
-**Текст песни** (по умолчанию выключен, включается в Settings → Mini player): в мини-плеере и в виджете на месте исполнителя —
-строчка, которую сейчас поют. Текст берётся с [LRCLIB](https://lrclib.net): туда уходят название, исполнитель (или канал)
+**Текст песни** (по умолчанию выключен, включается в Settings → Mini player): панель над мини-плеером
+или виджетом с таким же фоном, как у плеера (размытая обложка), в ней четыре строчки песни — та, что поют, яркая, и текст едет вверх по ходу песни. Клики проходят сквозь панель;
+на паузе, в играх и пока открыты плейлисты она гаснет. Текст берётся с [LRCLIB](https://lrclib.net): туда уходят название, исполнитель (или канал)
 и длина того, что играет, — в любом плеере, видео в браузере тоже, и версия TuneDock (сайт видит ваш IP-адрес). Ищет, только пока играет,
 а не стоит на паузе. Найденное хранится в `%AppData%\TuneDock\lyrics`, и эту песню больше не спрашивает; ненайденную спросит снова
-через неделю. При выключении папка остаётся — удалите её, чтобы очистить. В проигрышах и у песен без текста виден исполнитель.
+через неделю. При выключении папка остаётся — удалите её, чтобы очистить. У песен без текста панели нет.
 
 **«Вы ещё слушаете?»:** чтобы YouTube Music не вставал на паузу, пока вы за компьютером, TuneDock сообщает встроенному плееру,
 когда вы последний раз трогали мышь или клавиатуру (в любой программе); YouTube Music передаёт это Google, пока играет музыка
