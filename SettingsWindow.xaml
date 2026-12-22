@@ -262,6 +262,16 @@
                                 <TextBlock Text="{DynamicResource L.Marquee}" Style="{StaticResource CardText}"/>
                             </DockPanel>
                         </Border>
+                        <Border Style="{StaticResource SettingCard}">
+                            <DockPanel>
+                                <TextBlock Text="&#xEC4F;" Style="{StaticResource CardIcon}"/>
+                                <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" Tag="ShowLyrics" VerticalAlignment="Center"/>
+                                <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                    <TextBlock Text="{DynamicResource L.Lyrics}" TextWrapping="Wrap"/>
+                                    <TextBlock Text="{DynamicResource L.LyricsHint}" Foreground="{DynamicResource Fg2}" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
                         <!-- Фон из обложки: стили как во FluentFlyout -->
                         <Border Style="{StaticResource SettingCard}">
                             <DockPanel>

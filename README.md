@@ -42,6 +42,8 @@
   Works over windowed and borderless games. A game in exclusive fullscreen may minimize while the window is open; it comes back
   when you close the window (keys, side button, Esc or a click on the desktop). To keep it on screen, switch the game to borderless
   or turn off its "minimize on focus loss" option (osu!: Settings → Graphics → Layout → *Minimise osu! when switching to another app*).
+- **Song lyrics** (off by default): in the mini player and the taskbar widget, the line being sung takes the artist's place.
+  Lyrics come from [LRCLIB](https://lrclib.net); between verses and for songs it doesn't have, the artist is shown. Turn it on in Settings → Mini player.
 - **Track change notification** at the top or bottom of the screen (left, center or right), for 2, 3 or 5 seconds; can be turned off.
 - **Hides during games and fullscreen video** and reappears when you exit them.
 - The mini player, taskbar widget and notification live on the main screen; on a multi-monitor setup they stay there.
@@ -81,7 +83,7 @@
 
 - TuneDock has no server of its own and no telemetry.
 - Its data stays on your computer, in `%AppData%\TuneDock`: settings, window position, an error log, cached playlist and song lists,
-  and the built-in player's browser profile (`webview`) with your YouTube Music sign-in cookies. Do not share or copy that folder.
+  song lyrics (`lyrics`, if you turn them on) and the built-in player's browser profile (`webview`) with your YouTube Music sign-in cookies. Do not share or copy that folder.
   The only other thing it writes is its *Start with Windows* entry in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
 - The side mouse button option (off by default) uses a system-wide mouse hook only to catch that one button; nothing is recorded
   or sent. With the option off there is no hook.
@@ -91,6 +93,16 @@
 - To check for a new version, TuneDock asks `api.github.com` for the number of the latest TuneDock release about a minute after it starts and then once a day (if GitHub can't be reached, it tries again an hour later).
   The request carries only the TuneDock version; like any website, GitHub sees your IP address.
   Settings → System → *Check for updates* turns this off.
+- With *Song lyrics instead of the artist* on (off by default), TuneDock asks `lrclib.net` for the lyrics of whatever is playing
+  in Windows' media controls — any player, videos in your browser included — once it has played for a moment:
+  the request carries its title, artist (or channel), length and the TuneDock version; like any website, LRCLIB sees your IP address.
+  Lyrics it finds are kept in `%AppData%\TuneDock\lyrics` and that song isn't asked for again; one it didn't find is asked again
+  after a week, and a request that failed is repeated (at most twice, then the next time the song plays).
+  The folder stays when you turn the option off; delete it to clear it.
+- So that YouTube Music doesn't stop with "Are you still listening?" while you are at the PC, TuneDock tells the built-in player
+  when you last used the mouse or keyboard (anywhere in Windows). YouTube Music sends this to Google while music plays
+  (when a song starts and in its regular playback reports), as it does for activity on its own page.
+  When there has been no mouse or keyboard input for about 40 minutes (counting the length of the next song), it asks as usual.
 - **Sign out:** right-click the tray icon → *Sign out of YouTube Music* (the item appears only while you are signed in).
   This removes the sign-in cookies and cached playlists from TuneDock; to also end the session on Google's side,
   remove it in your Google Account → Security → Your devices.
@@ -127,6 +139,7 @@ dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=
 | `Fullscreen.cs` | detects games and fullscreen video |
 | `Tray.cs`, `Autostart.cs` | tray icon and its menu, *Start with Windows* |
 | `Updates.cs` | checks GitHub for a new version |
+| `Lyrics.cs` | song lyrics from LRCLIB, the line being sung |
 | `Cache.cs` | playlists and songs saved on disk |
 | `App.xaml(.cs)` | shared styles, single instance, error log |
 | `Loc.cs` | English and Russian texts |
@@ -169,6 +182,17 @@ TuneDock — мини-плеер для Windows 11 поверх всех око�
 
 **♥ у названия песни** (в мини-плеере и в окне у мыши) добавляет играющую песню в «Понравившуюся музыку» или убирает её.
 Сердечко видно, только когда играет встроенный YouTube Music и вы вошли в аккаунт.
+
+**Текст песни** (по умолчанию выключен, включается в Settings → Mini player): в мини-плеере и в виджете на месте исполнителя —
+строчка, которую сейчас поют. Текст берётся с [LRCLIB](https://lrclib.net): туда уходят название, исполнитель (или канал)
+и длина того, что играет, — в любом плеере, видео в браузере тоже, и версия TuneDock (сайт видит ваш IP-адрес). Ищет, только пока играет,
+а не стоит на паузе. Найденное хранится в `%AppData%\TuneDock\lyrics`, и эту песню больше не спрашивает; ненайденную спросит снова
+через неделю. При выключении папка остаётся — удалите её, чтобы очистить. В проигрышах и у песен без текста виден исполнитель.
+
+**«Вы ещё слушаете?»:** чтобы YouTube Music не вставал на паузу, пока вы за компьютером, TuneDock сообщает встроенному плееру,
+когда вы последний раз трогали мышь или клавиатуру (в любой программе); YouTube Music передаёт это Google, пока играет музыка
+(в начале песни и в регулярных отчётах о воспроизведении). Если мышь и клавиатуру не трогали около 40 минут (с учётом длины
+следующей песни), он спросит, как обычно.
 
 **Новые версии:** через минуту после запуска и потом раз в день (если GitHub не ответил — через час) TuneDock спрашивает у `api.github.com` номер последнего релиза (в запросе — только версия TuneDock).
 Вышла новая — одно уведомление Windows, пункт в меню значка и ссылка в Settings → System. Сама программа ничего не скачивает

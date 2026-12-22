@@ -22,6 +22,7 @@ public class AppSettings
     public bool ShowRepeatShuffle { get; set; } = true;
     public bool Equalizer { get; set; } = true;
     public bool Marquee { get; set; } = true;
+    public bool ShowLyrics { get; set; }   // строчка текста песни вместо исполнителя (текст ищется на lrclib.net — поэтому по умолчанию выключено)
     public int MiniBackground { get; set; } = 1;   // фон из обложки: 0 нет, 1-3 — стили как во FluentFlyout
     public int ButtonStyle { get; set; } = 0;      // кнопки: 0 акцент, 1 минимальный, 2 мягкий (в кружках), 3 контур
 

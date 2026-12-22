@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -202,6 +203,52 @@ static class Anim
         var t = Shift(text);
         if (marquees.TryGetValue(t, out var c)) { marquees.Remove(t); c.Controller?.Stop(); }
         t.ApplyAnimationClock(TranslateTransform.XProperty, null);   // сразу, без кадра со старым сдвигом
+    }
+
+    // Вторая строчка мини-плеера и виджета: исполнитель или строчка песни (Lyrics.Second).
+    // Исполнитель не влезает — «…», как раньше. Строчка песни не влезает — шрифт мельче (до 85 %), а если и так не влезает —
+    // она один раз проезжает до конца, пока её поют (бегущая строка названия для этого медленная: 2 с паузы, 30 пикселей в секунду).
+    // restart — началась новая строчка; без него (окно перерисовывается при каждой смене паузы/времени) тот же текст не трогаем.
+    // still — не прокручивать (окно спрятано в стене)
+    static readonly ConditionalWeakTable<TextBlock, StrongBox<double>> lineSize = new();
+
+    public static void Line(TextBlock text, FrameworkElement box, bool restart = false, bool still = false)
+    {
+        var value = Lyrics.Second;
+        if (!restart && text.Text == value) return;
+        var size = ResetLine(text);
+        text.Text = value;
+        // строчка мельче исполнителя не должна поднимать кнопки под ней: высота — как у обычного шрифта
+        box.MinHeight = Math.Ceiling(size * text.FontFamily.LineSpacing);
+        if (Lyrics.Line is not { } line || box.ActualWidth <= 0) return;
+        var width = new FormattedText(line, CultureInfo.CurrentUICulture, text.FlowDirection,
+            new Typeface(text.FontFamily, text.FontStyle, text.FontWeight, text.FontStretch), size, Brushes.Black,
+            VisualTreeHelper.GetDpi(text).PixelsPerDip).WidthIncludingTrailingWhitespace;
+        var room = box.ActualWidth - 2;
+        if (width <= room) return;
+        if (width * 0.85 <= room) { text.FontSize = size * room / width; return; }
+        text.FontSize = size * 0.85;
+        var extra = width * 0.85 - room;
+        var left = Lyrics.LineLeft;
+        if (Speed == 0 || still || !text.IsVisible || left < 2) return;   // анимации выключены, окно спрятано или строчку сейчас сменят — «…»
+        text.TextTrimming = TextTrimming.None;
+        text.Margin = new Thickness(0, 0, -extra, 0);   // как у бегущей строки: иначе Grid обрежет строчку ещё до сдвига
+        var run = Math.Clamp(left - 1.5, extra / 150, Math.Max(extra / 15, 0.5));   // доезжает за секунду до следующей строчки
+        Shift(text).BeginAnimation(TranslateTransform.XProperty,
+            new DoubleAnimation(-extra, TimeSpan.FromSeconds(run)) { BeginTime = TimeSpan.FromSeconds(0.6) });
+    }
+
+    // Вторую строчку — в обычный вид (без сдвига и мельче шрифта); возвращает её обычный размер шрифта
+    public static double ResetLine(TextBlock text)
+    {
+        var size = lineSize.GetValue(text, t => new StrongBox<double>(t.FontSize)).Value;
+        var t = Shift(text);
+        t.BeginAnimation(TranslateTransform.XProperty, null);
+        t.X = 0;
+        text.Margin = new Thickness(0);
+        text.FontSize = size;
+        text.TextTrimming = TextTrimming.CharacterEllipsis;
+        return size;
     }
 
     // Бегущая строка: если название не влезает — медленно прокручиваем его туда и обратно

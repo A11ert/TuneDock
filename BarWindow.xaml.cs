@@ -29,8 +29,13 @@ public partial class BarWindow : Window
     {
         InitializeComponent();
         SourceInitialized += (_, _) => Glass.NoActivate(this);   // клик не отбирает фокус
-        volumeHint = new VolumeHint(ArtistText);
+        volumeHint = new VolumeHint(ArtistText, () => Anim.Line(ArtistText, ArtistBox, restart: true));
         MouseWheel += (_, e) => volumeHint.Wheel(e);   // колесо над виджетом — громкость
+        void OnLine() { if (!volumeHint.Showing) Anim.Line(ArtistText, ArtistBox, restart: true); }   // поют следующую строчку
+        Lyrics.LineChanged += OnLine;
+        Closed += (_, _) => Lyrics.LineChanged -= OnLine;
+        // виджет сузился (появились значки на панели задач) или спрятал кнопки — строчку песни подгоняем под новую ширину
+        ArtistBox.SizeChanged += (_, e) => { if (e.WidthChanged && !volumeHint.Showing) Anim.Line(ArtistText, ArtistBox, restart: true); };
         // Скруглённые углы по текущему размеру (виджет становится уже, если на панели мало места)
         SizeChanged += (_, e) =>
         {
@@ -108,7 +113,7 @@ public partial class BarWindow : Window
         var track = Media.Title + "|" + Media.Artist;
         if (shownTrack != track) { shownTrack = track; titleAt = Clock.Now; Anim.Marquee(TitleText, TitleBox); }
         TitleText.Text = Media.Title;
-        if (!volumeHint.Showing) ArtistText.Text = Media.Artist;   // крутят колесо — исполнителя вернёт VolumeHint
+        if (!volumeHint.Showing) Anim.Line(ArtistText, ArtistBox);   // крутят колесо — исполнителя вернёт VolumeHint
         Cover.Source = Media.Cover;
         if (!s.TaskbarBlur) BgArt.Source = null;
         // обложка ещё не пришла — держим прошлый фон, но не дольше 6 с, как в мини-плеере (у песни может и не быть обложки)

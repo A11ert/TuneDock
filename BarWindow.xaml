@@ -43,8 +43,11 @@
                 <Grid x:Name="TitleBox" ClipToBounds="True">
                     <TextBlock x:Name="TitleText" Foreground="{DynamicResource Fg}" FontSize="12" TextOptions.TextHintingMode="Animated"/>
                 </Grid>
-                <TextBlock x:Name="ArtistText" Foreground="{DynamicResource Fg}" Opacity="0.5" FontSize="12" Margin="0,-1,0,0"
-                           TextTrimming="CharacterEllipsis"/>
+                <!-- Длинная строчка песни проезжает до конца (Anim.Line) — Grid обрезает уехавшее -->
+                <Grid x:Name="ArtistBox" ClipToBounds="True" Margin="0,-1,0,0">
+                    <TextBlock x:Name="ArtistText" Foreground="{DynamicResource Fg}" Opacity="0.5" FontSize="12"
+                               TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                </Grid>
             </StackPanel>
 
             <StackPanel Grid.Column="2" x:Name="Controls" Orientation="Horizontal" VerticalAlignment="Center">

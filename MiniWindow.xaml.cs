@@ -67,9 +67,12 @@ public partial class MiniWindow : Window
             Glass.Apply(this);
             Glass.NoActivate(this);   // клик по мини-окну не забирает фокус у большого окна
         };
-        volumeHint = new VolumeHint(ArtistText);
+        volumeHint = new VolumeHint(ArtistText, () => Anim.Line(ArtistText, ArtistBox, restart: true));
         MouseWheel += (_, e) => volumeHint.Wheel(e);   // колесо над плеером — громкость
         Media.Changed += () => Dispatcher.BeginInvoke(ShowTrack);
+        // поют следующую строчку. Окно спрятано в стене — длинную строчку не прокручиваем (кадров там не видно), выедет — прокрутим
+        Lyrics.LineChanged += () => { if (!volumeHint.Showing) Anim.Line(ArtistText, ArtistBox, restart: true, still: tucked); };
+        ArtistBox.SizeChanged += (_, e) => { if (e.WidthChanged && !volumeHint.Showing) Anim.Line(ArtistText, ArtistBox, restart: true, still: tucked); };
         Media.TrackChanged += () => Dispatcher.BeginInvoke(OnTrackChanged);
         marqueeKey = MarqueeKey();
         Settings.Changed += () =>
@@ -117,6 +120,7 @@ public partial class MiniWindow : Window
         {
             Tray.Start(ShowLibrary, () => userHidden = !userHidden, Exit);
             Updates.Start();   // после значка: о новой версии сообщает он
+            Lyrics.Start();
             Hotkey.Start(ToggleQuick);
             SideButton.Start(ToggleQuick);   // то же окно по боковой кнопке мыши (если выбрана в настройках)
             ShowTrack();   // сразу «ничего не играет», даже если служба Windows ответит не скоро (или никогда)
@@ -207,7 +211,7 @@ public partial class MiniWindow : Window
     void SetTexts()
     {
         TitleText.Text = Media.Title;
-        if (!volumeHint.Showing) ArtistText.Text = Media.Artist;   // крутят колесо — исполнителя вернёт VolumeHint
+        if (!volumeHint.Showing) Anim.Line(ArtistText, ArtistBox, still: tucked);   // крутят колесо — исполнителя вернёт VolumeHint
         Remarquee();
     }
 
@@ -229,6 +233,7 @@ public partial class MiniWindow : Window
         tucked = v;
         UpdateEq();
         Remarquee();
+        if (!v && !volumeHint.Showing) Anim.Line(ArtistText, ArtistBox, restart: true);   // выехали — длинная строчка песни поедет
         if (!v) UpdateProgress();   // выезжаем — полоска сразу свежая, не ждём следующего обновления
     }
 

@@ -21,7 +21,7 @@ public partial class PlayerWindow : Window
         // не играла, музыку не загрузит — кликнули песню на странице и сразу свернули, а она так и не пошла бы
         StateChanged += (_, _) => { if (!dead && Left > -10000 && Web.CoreWebView2 != null) HidePage(WindowState == WindowState.Minimized && Media.IsEmbedded); };
         tidy.Tick += (_, _) => Tidy();
-        watchdog.Tick += (_, _) => CheckSound();
+        watchdog.Tick += (_, _) => { CheckSound(); ShareActivity(); };
         Closed += (_, _) => { closed = true; tidy.Stop(); watchdog.Stop(); };
         MoveAway();
         Show();   // окно должно существовать, чтобы WebView2 запустился, но его не видно
@@ -238,7 +238,8 @@ public partial class PlayerWindow : Window
                     if (id != playId || dead || closed || !Parked) continue;
                     // пока песня стояла, могли нажать «следующая» — открываем ту, что на странице сейчас, а не ту, что нажимали
                     var src = Web.CoreWebView2.Source;
-                    var target = src.StartsWith("https://music.youtube.com/watch") ? src : url;
+                    var target = await SongUrl() ?? (src.StartsWith("https://music.youtube.com/watch") ? src : url);
+                    if (id != playId || dead || closed || !Parked) continue;
                     reloaded = target;   // сторож эту песню заново уже не откроет
                     Web.CoreWebView2.Navigate(target);
                     last = -1;
@@ -252,7 +253,7 @@ public partial class PlayerWindow : Window
     // Сторож звука: Windows пишет, что наш плеер играет, а звука нет и время песни стоит ~10 с (YouTube Music застрял на 0:00,
     // данные не идут, спрятанную страницу браузер притормозил) — показываем страницу (окно всё равно за экраном) и ведём песню,
     // как после клика в библиотеке (KickPlay); заново открываем один раз на песню и только застрявшую в самом начале.
-    // Пока музыка звучит, раз в 5 с читается только одно свойство браузера
+    // Пока музыка звучит, раз в 5 с читается только одно свойство браузера (и отдельно ShareActivity — время ввода для страницы)
     readonly System.Windows.Threading.DispatcherTimer watchdog = new() { Interval = TimeSpan.FromSeconds(5) };
     bool checking;          // проверка ещё идёт (страница отвечает до 3 с) — вторую не начинаем
     int stuck;              // сколько проверок подряд «играет», а время стоит
@@ -284,7 +285,8 @@ public partial class PlayerWindow : Window
             if (!frozen || p.Title == "" || p.Title != Media.RawTitle || mine != playId || kicking != 0 || dead || closed) { stuck = 0; return; }
             if (++stuck < 2) return;
             stuck = 0; lastAt = -1;
-            var url = Web.CoreWebView2.Source;
+            var url = await SongUrl() ?? Web.CoreWebView2.Source;
+            if (mine != playId || kicking != 0 || dead || closed) return;   // пока ждали ответ, включили другое
             // посреди песни это обрыв сети — YouTube Music продолжит сам, перезагрузка начала бы песню сначала
             bool reload = p.Time < 1 && url.StartsWith("https://music.youtube.com/watch") && url != reloaded;
             HidePage(false);   // показанную страницу браузер не тормозит; Tidy её не спрячет
@@ -292,6 +294,80 @@ public partial class PlayerWindow : Window
         }
         catch { }   // браузер плеера упал — проверим через 5 с
         finally { checking = false; }
+    }
+
+    // Ссылка на песню, что сейчас на странице. YouTube Music играет и со страницы плейлиста или поиска (адрес тогда не /watch —
+    // раньше такую застрявшую песню сторож заново не открывал), а /watch?list=… без песни открыл бы плейлист с первой песни.
+    // null — страница не ответила, песни нет или идёт реклама
+    async Task<string?> SongUrl()
+    {
+        try
+        {
+            var json = await Web.CoreWebView2.ExecuteScriptAsync(
+                "(() => { const d = !document.querySelector('.ad-showing') && document.querySelector('#movie_player')?.getVideoData?.();" +
+                " return d && d.video_id ? [d.video_id, d.list || ''] : null; })()")
+                .WaitAsync(TimeSpan.FromSeconds(3));
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            var r = doc.RootElement;
+            if (r.ValueKind != System.Text.Json.JsonValueKind.Array || r[0].GetString() is not { Length: > 0 } v) return null;
+            var list = r[1].GetString();
+            return "https://music.youtube.com/watch?v=" + Uri.EscapeDataString(v) + (string.IsNullOrEmpty(list) ? "" : "&list=" + Uri.EscapeDataString(list));
+        }
+        catch { return null; }
+    }
+
+    // «Вы ещё слушаете?»: YouTube Music считает человека ушедшим по времени последнего ввода на странице (window._lact),
+    // а в спрятанную страницу ввод не приходит — после ~40 минут музыки сервер вместе с новой песней присылал этот вопрос,
+    // и песня вставала на паузу, хотя человек сидел за компьютером. Раз в 5 с переносим на страницу время последнего ввода
+    // в Windows (мышь, клавиатура): ушёл правда (~40 минут) — YouTube Music спросит, как в обычном браузере.
+    // YouTube Music спрашивает, когда «нет ввода» плюс длина новой песни — от 40 минут. Вопрос всё же появился, а с настоящим
+    // временем ввода он бы не появился (вернулся после паузы и нажал «следующая» раньше, чем мы перенесли время) или человек
+    // здесь (трогал мышь за последнюю минуту) — закрываем и включаем песню. Вопрос, который был по делу, не закрываем: человек вернётся — музыка сама не заиграет;
+    // нажмёт play — тогда закроем и его (он уже не нужен)
+    bool sharing;
+    bool youThere;   // на прошлой проверке вопрос был открыт
+    async void ShareActivity()
+    {
+        if (sharing || dead || closed || Web.CoreWebView2 == null) return;
+        sharing = true;
+        try
+        {
+            // открыт ли вопрос, играет ли видео на странице (а не что пишет Windows: источник msedgewebview2 бывает и у других программ)
+            // и длина песни в секундах
+            var json = await Web.CoreWebView2.ExecuteScriptAsync(
+                $"(() => {{ window._lact = Math.max(window._lact || 0, Date.now() - {IdleMs()});" +
+                " const v = document.querySelector('video'), mp = document.querySelector('#movie_player');" +
+                " return [!!document.querySelector('ytmusic-you-there-renderer')?.closest('tp-yt-paper-dialog')?.opened, !!v && !v.paused, mp?.getDuration?.() || 0]; })()")
+                .WaitAsync(TimeSpan.FromSeconds(3));
+            using var doc = System.Text.Json.JsonDocument.Parse(json);
+            var r = doc.RootElement;
+            var (open, playing, length) = (r[0].GetBoolean(), r[1].GetBoolean(), r[2].GetDouble());
+            var appeared = open && !youThere;
+            youThere = open;
+            var idle = IdleMs();
+            if (length <= 0) length = 600;   // длины не знаем — считаем, что песня длинная (10 минут): лишний раз не закроем
+            // 38, а не 40 минут: время ввода мы переносим раз в 5 с, а сервер меряет по-своему.
+            // Перед треком длиннее ~40 минут (микс, подкаст) YouTube Music спрашивает всегда — тогда закрываем, если человек здесь (ввод за минуту)
+            if (!(appeared && (idle < 60_000 || idle + length * 1000 < 38 * 60_000) || open && idle < 60_000 && playing)) return;
+            // Закрыть кнопкой «ОК» мало: песню YouTube Music включает после анимации закрытия, а спрятанная страница кадров не рисует
+            await Web.CoreWebView2.ExecuteScriptAsync(
+                "(() => { const r = document.querySelector('ytmusic-you-there-renderer'), mp = document.querySelector('#movie_player');" +
+                " mp?.updateLastActiveTime?.(); r?.querySelector('yt-button-renderer[dialog-confirm] button')?.click(); mp?.playVideo?.(); })()")
+                .WaitAsync(TimeSpan.FromSeconds(3));
+            if (appeared) App.Log(new Exception($"«Вы ещё слушаете?» раньше, чем YouTube Music спросил бы сам (ввода не было {idle / 1000} с) — закрыли, песня играет дальше"));
+        }
+        catch { }   // страница не ответила — проверим через 5 с
+        finally { sharing = false; }
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LastInput info);
+    struct LastInput { public uint Size, Time; }
+
+    // Сколько миллисекунд не трогали мышь и клавиатуру (во всей Windows)
+    static uint IdleMs()
+    {
+        var info = new LastInput { Size = 8 };
+        return GetLastInputInfo(ref info) ? unchecked((uint)Environment.TickCount - info.Time) : 0;
     }
 
     bool dead;   // WebView2 не запустился или его процесс браузера закрылся — это окно выбрасываем

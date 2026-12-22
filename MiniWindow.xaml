@@ -98,7 +98,10 @@
                                 <Button Grid.Column="1" x:Name="LikeButton" Style="{StaticResource IconButton}" Width="24" Height="24" FontSize="13"
                                         Margin="4,-3,-4,-3" Content="&#xE006;" Click="OnLike" Visibility="Collapsed"/>
                             </Grid>
-                            <TextBlock x:Name="ArtistText" Foreground="{DynamicResource Fg2}" FontSize="14" TextTrimming="CharacterEllipsis"/>
+                            <!-- Длинная строчка песни проезжает до конца (Anim.Line) — Grid обрезает уехавшее -->
+                            <Grid x:Name="ArtistBox" ClipToBounds="True">
+                                <TextBlock x:Name="ArtistText" Foreground="{DynamicResource Fg2}" FontSize="14" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                            </Grid>
                         </StackPanel>
 
                         <!-- Кнопки: назад, играть, вперёд, повтор, перемешать -->
