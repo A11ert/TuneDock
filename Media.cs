@@ -60,12 +60,328 @@ static class Media
         }
         try
         {
-            manager.CurrentSessionChanged += (_, _) => OnCurrentChanged();
-            manager.SessionsChanged += (_, _) => OnCurrentChanged();   // плеер закрылся/открылся, а «главный» не сменился — иначе висел бы старый трек
+            // прежний «главный» забываем сразу: Windows могла сменить его на другого из двух одноимённых, а первый выбор
+            // делается до того, как MainChanged узнает нового, — пусть лучше решит по копиям, чем по устаревшему
+            manager.CurrentSessionChanged += (_, _) => { ForgetMain(); OnCurrentChanged(); _ = MainChanged(); };
+            manager.SessionsChanged += (_, _) => { ForgetMain(); OnCurrentChanged(); _ = MainChanged(); };   // плеер закрылся/открылся, а «главный» не сменился — иначе висел бы старый трек
         }
         catch (Exception e) { App.Log(e); }
+        // Сначала слушаем всех и ждём, пока Tracked прочитает их состояние (0,5 с), — иначе выбирать не из чего: все «не играют»
+        try { SyncSessions(); } catch { }
+        await Task.Delay(600);
+        await ResolveMain();
         Attach();
         watch = new System.Threading.Timer(_ => Watch(), null, 2000, 2000);
+    }
+
+    // --- Плееры, которые видит Windows ---
+    // В самой Windows (Windows.Media.MediaControl.dll) есть гонка: служба меняет у сессии объект «состояние воспроизведения» (и «время»)
+    // без блокировки — берёт старый, обнуляет, освобождает, кладёт новый и только потом присылает событие. GetPlaybackInfo/GetTimelineProperties
+    // читают его тоже без блокировки: попали в эту долю секунды — получили уже освобождённый объект, и позже программа падает
+    // («куча повреждена» 0xc0000374 или нарушение доступа). Так TuneDock падал примерно раз в неделю (2, 8, 20, 23 декабря; видно по снимкам
+    // памяти), то же ловили BetterTrumpet и Lyricify. Обходим, как они: читаем эти два объекта только в событиях самой сессии — события
+    // одной сессии Windows обрабатывает по очереди, и пока идёт наше, объект никто не меняет, — и держим копию; везде остальное
+    // (выбор плеера, сторож, Refresh) — только копии. Вне событий читаем лишь в двух редких случаях: плеер молчит (ReadOnceQuiet)
+    // и сторож чинит пропущенное Windows событие (Requery)
+    sealed record PlayState(GlobalSystemMediaTransportControlsSessionPlaybackStatus Status, MediaPlaybackAutoRepeatMode? Repeat, bool? ShuffleActive,
+        bool CanShuffle, bool CanRepeat, bool CanSeek)
+    {
+        public bool Playing => Status == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+    }
+    sealed record TimeState(TimeSpan Start, TimeSpan End, TimeSpan Position, DateTimeOffset Updated);
+
+    sealed class Tracked
+    {
+        public readonly GlobalSystemMediaTransportControlsSession S;
+        public readonly string Id;   // имя программы (SourceAppUserModelId; Windows отдаёт сохранённую строку — читать можно когда угодно)
+        public Tracked? From;        // тот же плеер до того, как Windows пересоздала его объект (см. SyncSessions); только на один шаг назад
+        volatile PlayState? play;
+        volatile TimeState? time;
+        volatile bool ownPlay, ownTime;   // копия прочитана у этого объекта, а не взята у прошлого
+        // Чтения по очереди: иначе редкое чтение вне события, начатое раньше, могло записать старое состояние поверх нового из события
+        readonly object readLock = new();
+        // Сами объекты Windows тоже держим: пока они у нас, их освобождение службой при замене — не последнее
+        object? heldInfo, heldTime;
+        volatile bool stopped;
+        readonly Windows.Foundation.TypedEventHandler<GlobalSystemMediaTransportControlsSession, MediaPropertiesChangedEventArgs> onMedia;
+        readonly Windows.Foundation.TypedEventHandler<GlobalSystemMediaTransportControlsSession, PlaybackInfoChangedEventArgs> onPlayback;
+        readonly Windows.Foundation.TypedEventHandler<GlobalSystemMediaTransportControlsSession, TimelinePropertiesChangedEventArgs> onTimeline;
+
+        public Tracked(GlobalSystemMediaTransportControlsSession s, string id, Tracked? prev)
+        {
+            S = s; Id = id;
+            if (prev != null)
+            {
+                play = prev.play; time = prev.time; PlayedAt = prev.PlayedAt;
+                From = prev; prev.From = null;   // цепочку не тянем: иначе все прошлые объекты жили бы вечно
+            }
+            onMedia = (_, _) => OnEvent(0);
+            onPlayback = (_, _) => OnEvent(1);
+            onTimeline = (_, _) => OnEvent(2);
+            try
+            {
+                S.MediaPropertiesChanged += onMedia;
+                S.PlaybackInfoChanged += onPlayback;
+                S.TimelinePropertiesChanged += onTimeline;
+            }
+            catch { Stop(); throw; }   // сессия закрылась, пока подписывались
+            _ = ReadOnceQuiet();
+        }
+
+        bool Shown => ReferenceEquals(shownT, this);
+        bool HasTwin => Array.Exists(tracked, x => x != this && x.Id == Id);
+        public PlayState? Play => play;
+        public TimeState? Time => time;
+        public bool Playing => play?.Playing == true;
+        public DateTime PlayedAt { get; private set; }   // когда последний раз знали, что играет (по Clock.Now): какой из двух плееров играл последним
+
+        // Событие сессии: 0 — сменились данные трека, 1 — пауза/игра/кнопки, 2 — время. В любом событии этой сессии читать безопасно —
+        // поэтому недостающую копию (объект только что создан) берём здесь же, а не потом вне события.
+        // Экран обновляем только для показанного плеера; копию снимаем у всех — по ней выбираем, какой показывать
+        void OnEvent(int kind)
+        {
+            if (noEvents || stopped) return;   // проверка сторожа: делаем вид, что событий нет совсем
+            var was = Playing;
+            if (kind == 1 || !ownPlay) ReadPlay();
+            if (kind == 2 || !ownTime) ReadTime();
+            if (Shown) _ = Refresh(kind == 0);   // пауза и время не меняют обложку — её перечитываем только на «сменились данные трека»
+            else if (!was && Playing) _ = Task.Run(Woke);   // не в событии Windows: обработчик должен вернуться быстро
+            // У не показанного играющего двойника (то же имя программы) сменилась песня — возможно, Windows теперь считает главным его
+            // (или его название только что появилось и теперь его можно узнать, см. ResolveMain)
+            else if (kind == 0 && Playing && HasTwin) _ = Task.Run(MainChanged);
+        }
+
+        // offEvent — чтение вне события (ReadOnceQuiet, Requery): если прямо сейчас читает событие, не ждём его, а пропускаем —
+        // его копия свежее, а дождавшись, мы читали бы как раз в момент следующей замены объекта. ifMissing — только если копии ещё нет.
+        // Возвращает, прочитали ли
+        bool ReadPlay(bool offEvent = false, bool ifMissing = false)
+        {
+            if (offEvent) { if (!Monitor.TryEnter(readLock)) return false; }
+            else Monitor.Enter(readLock);
+            try
+            {
+                if (ifMissing && ownPlay) return false;
+                var i = S.GetPlaybackInfo();
+                var c = i.Controls;   // один раз: каждое обращение — новый объект Windows
+                heldInfo = (i, c);
+                var was = Playing;
+                play = new(i.PlaybackStatus, i.AutoRepeatMode, i.IsShuffleActive, c.IsShuffleEnabled, c.IsRepeatEnabled, c.IsPlaybackPositionEnabled);
+                ownPlay = true;
+                if (play.Playing || was) PlayedAt = Clock.Now;   // и в момент остановки: «последний раз играл» — это сейчас
+                return true;
+            }
+            catch { return false; }   // сессия закрылась
+            finally { Monitor.Exit(readLock); }
+        }
+
+        bool ReadTime(bool offEvent = false, bool ifMissing = false)
+        {
+            if (offEvent) { if (!Monitor.TryEnter(readLock)) return false; }
+            else Monitor.Enter(readLock);
+            try
+            {
+                if (ifMissing && ownTime) return false;
+                var t = S.GetTimelineProperties();
+                heldTime = t;
+                time = new(t.StartTime, t.EndTime, t.Position, t.LastUpdatedTime);
+                ownTime = true;
+                return true;
+            }
+            catch { return false; }
+            finally { Monitor.Exit(readLock); }
+        }
+
+        // Показанный плеер — один из двух с одинаковым именем (встроенные YouTube Music и Spotify), и Windows пересоздала их объекты:
+        // по имени не понять, какой из новых — он. Узнаём по песне (TryGetMediaPropertiesAsync читать вне событий можно), иначе после
+        // любой смены списка виджет мог перескочить с YouTube Music на стоящий на паузе Spotify
+        public async Task Adopt(Tracked sh)
+        {
+            try
+            {
+                var p = await S.TryGetMediaPropertiesAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false);
+                if (p.Title + "|" + p.Artist != lastTrack) return;
+                lock (trackLock)
+                {
+                    // пока спрашивали, всё могло поменяться: показали другой, этот ушёл из списка или его уже узнали
+                    if (stopped || From != null || shownT != sh || !Array.Exists(tracked, x => x == this)) return;
+                    // та же песня у обоих (YouTube Music и Spotify на одной песне) — не угадываем: не узнаём ни один
+                    var rival = Array.Find(tracked, x => x != this && x.From == sh);
+                    if (rival != null) { rival.From = null; return; }
+                    From = sh; sh.From = null;
+                }
+                lock (readLock) if (PlayedAt < sh.PlayedAt) PlayedAt = sh.PlayedAt;
+            }
+            catch { }   // плеер не ответил или закрылся
+        }
+
+        // Плеер может часами не присылать событий (на паузе) — тогда один раз читаем сами. Не сразу: только что появившаяся сессия
+        // как раз обновляется, а через полсекунды молчания — почти наверняка нет. Не в UI-потоке: там Start, а выбор плеера зовёт Windows
+        async Task ReadOnceQuiet()
+        {
+            await Task.Delay(500).ConfigureAwait(false);
+            if (stopped) return;
+            var was = Playing;
+            var read = ReadPlay(offEvent: true, ifMissing: true) | ReadTime(offEvent: true, ifMissing: true);   // оба, без короткого «или»
+            if (!read || noEvents) return;
+            if (Shown) _ = Refresh(false);
+            else if (!was && Playing) await Woke();
+        }
+
+        // Сторож нашёл, что Windows не прислала событие показанного плеера, — перечитываем сами (вне события, но только при починке,
+        // а её сторож делает раз на каждое новое расхождение)
+        public void Requery()
+        {
+            if (stopped) return;
+            ReadPlay(offEvent: true);
+            ReadTime(offEvent: true);
+        }
+
+        // Не показанный плеер заиграл. Раньше выбор плеера сам читал состояние в момент события Windows о смене плееров,
+        // теперь оно известно только из событий самого плеера — выбираем заново, когда оно пришло (иначе новая песня встроенного
+        // YouTube Music — у него на каждую песню новая сессия — появлялась бы на 1,5 с позже). Но, как сторож, не перескакиваем
+        // на чужое видео в браузере, пока показанный на паузе: только если показанного больше нет, это та же программа или главный у Windows
+        async Task Woke()
+        {
+            if (stopped) return;
+            try
+            {
+                if (HasTwin) await ResolveMain().ConfigureAwait(false);   // какой из двух одноимённых главный — узнаём по песне
+                if (stopped) return;   // пока ждали ответа, Windows пересоздала список — решит уже новый объект
+                var sh = shownT;
+                var gone = sh == null || !Array.Exists(tracked, x => x == sh);
+                var isCurrent = Find(manager?.GetCurrentSession()) == this;
+                if (!gone && sh!.Playing && !isCurrent) return;   // показанный играет, а этот Windows главным не считает — не трогаем
+                if (gone || isCurrent || Id == Source) OnCurrentChanged();
+            }
+            catch { }   // служба Windows пропала
+        }
+
+        public void Stop()
+        {
+            stopped = true;
+            // каждую отписку отдельно: упала первая — остальные всё равно пробуем
+            try { S.MediaPropertiesChanged -= onMedia; } catch { }
+            try { S.PlaybackInfoChanged -= onPlayback; } catch { }
+            try { S.TimelinePropertiesChanged -= onTimeline; } catch { }
+            heldInfo = heldTime = null;
+        }
+    }
+
+    static volatile Tracked[] tracked = Array.Empty<Tracked>();   // меняем целиком, читаем без замка
+    static readonly object trackLock = new();
+    static volatile Tracked? shownT;   // показанный плеер (его S — это session)
+
+    // Список плееров у Windows поменялся (или мог) — новых начинаем слушать, ушедших отпускаем
+    static void SyncSessions()
+    {
+        lock (trackLock)   // и список читаем под замком: два одновременных обновления не применят списки в обратном порядке
+        {
+            // Список читаем целиком заранее: Windows меняет его своим потоком, и перебор «на ходу» может упасть посреди (E_CHANGED_STATE)
+            GlobalSystemMediaTransportControlsSession[] list;
+            for (var i = 0; ; i++)
+                try { list = manager!.GetSessions().ToArray(); break; }
+                catch when (i < 2) { }
+            var ids = list.Select(s => { try { return s.SourceAppUserModelId ?? ""; } catch { return ""; } }).ToArray();
+            var old = tracked;
+            var next = new List<Tracked>();
+            for (var k = 0; k < list.Length; k++)
+            {
+                var s = list[k];
+                var t = Array.Find(old, x => ReferenceEquals(x.S, s));
+                if (t == null)
+                {
+                    // Windows при каждой смене списка пересоздаёт объекты ВСЕХ сессий (видно по коду MediaControl.dll). Тот же плеер
+                    // (его имя встречается по одному разу и в старом, и в новом списке) — берём его прошлое состояние, пока своё не пришло:
+                    // иначе на полсекунды все «не играют» и выбор плеера путается. Два плеера с одним именем (встроенные YouTube Music
+                    // и Spotify) не угадываем — ждут своё состояние
+                    var id = ids[k];
+                    var prev = id != "" && ids.Count(x => x == id) == 1 && old.Count(x => x.Id == id) == 1 ? Array.Find(old, x => x.Id == id) : null;
+                    try { t = new Tracked(s, id, prev); }
+                    catch { continue; }   // закрылась, пока подписывались
+                }
+                next.Add(t);
+            }
+            foreach (var t in old) if (!next.Contains(t)) t.Stop();
+            tracked = next.ToArray();
+            var sh = shownT;
+            if (sh != null && !next.Contains(sh) && !next.Exists(x => x.From == sh))
+                foreach (var t in next)
+                    if (t.Id == sh.Id && t.From == null) { var c = t; _ = Task.Run(() => c.Adopt(sh)); }   // не под замком: это запрос к плееру
+        }
+    }
+
+    // Наш объект для сессии. GetSessions и события отдают одни и те же объекты (до следующей смены списка), а GetCurrentSession —
+    // всегда отдельный объект (так устроена Windows) — его узнаём по имени программы. Если имя у двух одно (встроенные YouTube Music
+    // и Spotify — оба msedgewebview2): играющий, иначе тот, что играл последним (главным Windows обычно и считает его), иначе показанный
+    static Tracked? Find(GlobalSystemMediaTransportControlsSession? s)
+    {
+        if (s == null) return null;
+        var all = tracked;
+        var same = Array.Find(all, t => ReferenceEquals(t.S, s));
+        if (same != null) return same;
+        var id = s.SourceAppUserModelId;
+        var m = mainT;
+        if (m != null && m.Id == id && Array.Exists(all, t => t == m)) return m;   // уже узнали по песне (ResolveMain)
+        return all.Where(t => t.Id == id)
+                  .OrderByDescending(t => t.Playing).ThenByDescending(t => t.PlayedAt).ThenByDescending(t => t == shownT || t.From != null && t.From == shownT)
+                  .FirstOrDefault();
+    }
+
+    // Какой из наших объектов Windows считает главным. GetCurrentSession — всегда отдельный объект Windows, сравнить с нашими
+    // напрямую нельзя; обычно хватает имени программы, но у встроенных YouTube Music и Spotify оно одно (msedgewebview2) —
+    // тогда сверяем песню (TryGetMediaPropertiesAsync читать вне событий можно). Раньше «играет ли главный» спрашивали у самого
+    // объекта GetCurrentSession, теперь так нельзя (GetPlaybackInfo вне событий) — и без этого, когда играют оба, виджет
+    // оставался на прежнем, хотя Windows (и пользователь) уже переключились на другой
+    static volatile Tracked? mainT;
+    static int mainSeq;
+    static readonly object mainLock = new();   // номер запроса и запись ответа — вместе, иначе старый ответ мог перезаписать новый
+
+    static void ForgetMain() { lock (mainLock) { mainSeq++; mainT = null; } }
+
+    static async Task<Tracked?> ResolveMain()
+    {
+        int seq;
+        lock (mainLock) seq = ++mainSeq;
+        Tracked? found = null;
+        try
+        {
+            var c = manager?.GetCurrentSession();
+            if (c != null)
+            {
+                var id = c.SourceAppUserModelId;
+                var same = Array.FindAll(tracked, t => t.Id == id);
+                if (same.Length == 1) found = same[0];
+                else if (same.Length > 1)
+                {
+                    var want = await Song(c).ConfigureAwait(false);
+                    var songs = await Task.WhenAll(same.Select(t => Song(t.S))).ConfigureAwait(false);
+                    var hits = same.Where((t, i) => want != null && songs[i] == want).ToArray();
+                    if (hits.Length == 1) found = hits[0];   // одна и та же песня у обоих — не угадываем
+                }
+            }
+        }
+        catch { }   // служба Windows пропала
+        lock (mainLock) if (seq == mainSeq) mainT = found;   // пока ждали ответа, спросили заново — устаревший ответ не записываем
+        return found;
+    }
+
+    // Windows сменила главный плеер (или список). Если главным стал другой из двух одноимённых и он играет — выбираем заново:
+    // Pick в OnCurrentChanged мог успеть выбрать раньше, чем мы узнали, какой из них главный
+    static async Task MainChanged()
+    {
+        await ResolveMain().ConfigureAwait(false);
+        var m = mainT;   // не свой ответ, а записанный: пока ждали, могли спросить заново (по нему же выберет и Pick)
+        if (m != null && m.Playing && m != shownT && Array.Exists(tracked, t => t == m)) OnCurrentChanged();
+    }
+
+    static async Task<string?> Song(GlobalSystemMediaTransportControlsSession s)
+    {
+        try
+        {
+            var p = await s.TryGetMediaPropertiesAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false);
+            return string.IsNullOrEmpty(p.Title) ? null : p.Title + "|" + p.Artist;   // без названия не сравниваем
+        }
+        catch { return null; }
     }
 
     // Сторож. Windows иногда не присылает событие о смене песни (или плеер тихо закрыл свою сессию и открыл новую,
@@ -92,10 +408,18 @@ static class Media
             }
             if (key != missKey) { missKey = key; misses = 1; return; }
             if (++misses < 3) return;
-            misses = 0; missKey = null; fixedKey = key;
+            misses = 0; missKey = null;
+            // «пересоздан» не запоминаем как «уже чинили»: новое пересоздание сразу после починки — новый случай, его тоже надо чинить
+            // (зациклиться не может: Attach выбирает из только что прочитанного списка)
+            fixedKey = key.StartsWith("«плеер пересоздан»") ? null : key;
             if (watchLogs++ < 3)   // чтобы было видно, что события Windows пропадают, но журнал не засорять
                 App.Log(new Exception($"Песня на экране не обновилась сама: показано «{rawTitle}»{(IsPlaying ? ", играет" : "")}, у Windows {key} — обновили"));
-            if (fix) Attach(); else _ = Refresh();
+            if (fix) Attach();
+            else
+            {
+                shownT?.Requery();   // раз событие о песне пропало — пауза и время у копии тоже могут быть прошлые
+                _ = Refresh();
+            }
         }
         catch (TimeoutException) { watchPause = Clock.Now.AddSeconds(30); }   // служба Windows подвисла — не засыпаем её запросами
         catch { }
@@ -105,29 +429,40 @@ static class Media
     // Чем показанное расходится с Windows: null — ничем; иначе описание и что делать (true — подключиться заново, false — перечитать)
     static async Task<(string?, bool)> Mismatch()
     {
-        var shown = session;
-        if (shown != null)
+        var tr = shownT;
+        var shown = tr?.S;
+        // Показанный уже не в списке (Windows пересоздала объекты, а событие о смене списка не пришло — заметили сами ниже):
+        // его копия больше не обновляется — подключаемся заново (к нему же, пересозданному)
+        if (tr != null && !Array.Exists(tracked, t => t == tr)) return ("«плеер пересоздан»", true);
+        if (tr != null && shown != null)
         {
             // показанный плеер: живой ли и не пропустили ли мы его собственные события
             GlobalSystemMediaTransportControlsSessionMediaProperties props;
-            bool playing;
-            try
-            {
-                playing = shown.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
-                props = await shown.TryGetMediaPropertiesAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3));
-            }
+            try { props = await shown.TryGetMediaPropertiesAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3)); }
             catch (TimeoutException) { throw; }
             catch { return ("«плеер закрылся»", true); }   // сессия закрыта — чтение из неё падает
+            var playing = tr.Playing;   // копия из событий плеера, а не GetPlaybackInfo (см. Tracked)
             var song = props.Title + "|" + props.Artist;
             if (!string.IsNullOrEmpty(props.Title) && song != lastTrack) return ($"«{props.Title}»{(playing ? ", играет" : "")}", false);   // «пустую» между песнями не считаем
+            // Пауза/игра — тоже по копии: так ловим только пропущенное нами обновление экрана. Если Windows не прислала само
+            // событие о паузе, сторож его не увидит — спрашивать её каждые 2 с ради этого и было причиной падений
             if (playing != IsPlaying) return ($"«{props.Title}»{(playing ? ", играет" : ", пауза")}", false);
             if (playing) return (null, false);   // показанный играет и всё совпадает — другие плееры не трогаем
         }
         // Показанный стоит (или его нет). Другая играющая песня считается, только если её считает главной сама Windows
-        // или она из той же программы (плеер сменил сессию): иначе после паузы виджет перескакивал бы на чужое видео в браузере
-        var current = manager!.GetCurrentSession();
-        var other = current != null && IsPlayingNow(current) ? current
-                  : manager.GetSessions().FirstOrDefault(s => IsPlayingNow(s) && (shown == null || s.SourceAppUserModelId == shown.SourceAppUserModelId));
+        // или она из той же программы (плеер сменил сессию): иначе после паузы виджет перескакивал бы на чужое видео в браузере.
+        // Список плееров поменялся, а событие об этом не пришло — начинаем слушать новых (что играют, узнаем через полсекунды —
+        // на следующей проверке). Сравниваем сами объекты, а не имена: у новой сессии YouTube Music то же имя, что у прежней
+        var known = tracked;
+        var list = manager!.GetSessions().ToArray();
+        if (list.Length != known.Length || list.Any(s => !Array.Exists(known, t => ReferenceEquals(t.S, s))))
+        {
+            SyncSessions();
+            if (tr != null && !Array.Exists(tracked, t => t == tr)) return ("«плеер пересоздан»", true);
+        }
+        var current = Find(manager.GetCurrentSession());
+        var other = current?.Playing == true ? current.S
+                  : Array.Find(tracked, t => t.Playing && (tr == null || t.Id == tr.Id))?.S;
         if (other == null) return (null, false);
         var p = await other.TryGetMediaPropertiesAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3));
         if (string.IsNullOrEmpty(p.Title) || shown != null && p.Title + "|" + p.Artist == lastTrack && IsPlaying) return (null, false);
@@ -152,9 +487,12 @@ static class Media
     {
         if (noEvents) return;
         var id = ++switchId;
-        GlobalSystemMediaTransportControlsSession? next = null;
+        try { SyncSessions(); } catch { }   // новый плеер — слушаем его до выбора, иначе его состояние неизвестно
+        Tracked? next = null;
         try { next = Pick(); } catch { }   // тот же выбор, что сделает Attach
-        if (session != null && (next == null || !IsPlayingNow(next)))
+        // тот же плеер (или он же, пересозданный Windows) — ждать незачем: экран не моргнёт
+        var sh = shownT;
+        if (sh != null && (next == null || !next.Playing && next != sh && next.From != sh))
         {
             _ = Task.Delay(1500).ContinueWith(_ => { if (id == switchId) Attach(); });
             return;
@@ -162,64 +500,41 @@ static class Media
         Attach();
     }
 
-    static bool IsPlayingNow(GlobalSystemMediaTransportControlsSession s)
+    // Какой плеер показывать: главный, если играет; иначе любой играющий; иначе тот, что уже показан (если он ещё есть);
+    // иначе главный или любой из той же программы. Состояние — по копиям из событий (не GetPlaybackInfo, см. Tracked)
+    static Tracked? Pick()
     {
-        try { return s.GetPlaybackInfo().PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing; }
-        catch { return false; }
-    }
-
-    // Какой плеер показывать: главный, если играет; иначе любой играющий; иначе тот, что уже показан (если он ещё есть)
-    static GlobalSystemMediaTransportControlsSession? Pick()
-    {
-        var current = manager!.GetCurrentSession();
-        if (current != null && IsPlayingNow(current)) return current;
-        var all = manager.GetSessions();
-        var playing = all.FirstOrDefault(IsPlayingNow);
+        var all = tracked;
+        var current = Find(manager!.GetCurrentSession());
+        if (current?.Playing == true) return current;
+        var playing = Array.Find(all, t => t.Playing);
         if (playing != null) return playing;
-        var shown = Source;   // запомненное имя: старая сессия могла уже закрыться, и чтение из неё падает
-        // У встроенных YouTube Music и Spotify одно имя (msedgewebview2): из двух на паузе берём главную у Windows — обычно ту, что играла последней
-        if (current != null && shown != null && current.SourceAppUserModelId == shown) return current;
-        return all.FirstOrDefault(s => shown != null && s.SourceAppUserModelId == shown) ?? current;
+        var sh = shownT;
+        var same = sh == null ? null : Array.Find(all, t => t == sh || t.From == sh);
+        if (same != null) return same;
+        var src = Source;   // запомненное имя: показанная сессия уже закрылась
+        if (current != null && src != null && current.Id == src) return current;
+        return Array.Find(all, t => src != null && t.Id == src) ?? current;
     }
 
-    // Attach зовут из разных потоков (UI, события Windows, отложенная смена) — по одному, иначе подписка удваивается
+    // Attach зовут из разных потоков (UI, события Windows, отложенная смена) — по одному
     static readonly object attachLock = new();
 
     static void Attach()
     {
         lock (attachLock)
         {
-            if (session != null)
-            {
-                // старый плеер мог уже закрыться — тогда отписка падает, это не страшно
-                try
-                {
-                    session.MediaPropertiesChanged -= OnMedia;
-                    session.PlaybackInfoChanged -= OnPlayback;
-                    session.TimelinePropertiesChanged -= OnTimeline;
-                }
-                catch { }
-            }
-            try
-            {
-                session = Pick();
-                if (session != null)
-                {
-                    session.MediaPropertiesChanged += OnMedia;
-                    session.PlaybackInfoChanged += OnPlayback;
-                    session.TimelinePropertiesChanged += OnTimeline;
-                }
-            }
-            catch { session = null; }   // служба Windows пропала посреди вызова — считаем, что ничего не играет
+            // события слушаем у всех плееров (Tracked) — здесь только выбираем, какой показывать
+            try { SyncSessions(); } catch { }   // список не прочитался — выбираем из прошлого
+            Tracked? t;
+            try { t = Pick(); }
+            catch { t = null; }   // служба Windows пропала посреди вызова — считаем, что ничего не играет
+            shownT = t;
+            session = t?.S;
         }
         // вне замка: Refresh может сразу дёрнуть UI-поток (обложка собирается через Dispatcher.Invoke), а Start зовёт Attach из UI-потока — была бы взаимная блокировка
         _ = Refresh();
     }
-
-    // Пауза и время не меняют обложку — её перечитываем только на событие «сменились данные трека»
-    static void OnMedia(GlobalSystemMediaTransportControlsSession s, MediaPropertiesChangedEventArgs e) { if (!noEvents) _ = Refresh(true); }
-    static void OnPlayback(GlobalSystemMediaTransportControlsSession s, PlaybackInfoChangedEventArgs e) { if (!noEvents) _ = Refresh(false); }
-    static void OnTimeline(GlobalSystemMediaTransportControlsSession s, TimelinePropertiesChangedEventArgs e) { if (!noEvents) _ = Refresh(false); }
 
     // При смене песни события приходят пачкой из разных потоков — обновляем по одному, иначе потоки путают трек и обложку
     static readonly SemaphoreSlim gate = new(1, 1);
@@ -232,7 +547,8 @@ static class Media
         var trackChanged = false;
         try
         {
-            var s = session;   // запоминаем сессию: Attach может подменить её из другого потока
+            var tr = shownT;   // запоминаем плеер: Attach может подменить его из другого потока
+            var s = tr?.S;
             if (s == null)
             {
                 rawTitle = null; Source = null; Artist = ""; Cover = null; coverBytes = Array.Empty<byte>(); IsPlaying = false;
@@ -261,7 +577,10 @@ static class Media
                 var song = lastTrack;
                 if (!hold) trackChanged = await UpdateTrack(props, media, cover);   // UpdateTrack сам говорит, началась ли новая песня
 
-                var info = s.GetPlaybackInfo();
+                // Состояние и время — копии из событий плеера (не GetPlaybackInfo/GetTimelineProperties: из-за них TuneDock падал, см. Tracked).
+                // Копии ещё нет (плеер только появился) — «не играет»; через полсекунды Tracked прочитает сам и обновит экран
+                var play = tr?.Play;
+                var tl = tr?.Time;
                 Source = s.SourceAppUserModelId;
                 // У встроенных YouTube Music и Spotify (оба WebView2) Windows пишет один источник msedgewebview2 — Spotify узнаём
                 // по песне в заголовке его страницы. Всё, что делается только для YouTube Music (повтор и ♥ со страницы,
@@ -271,10 +590,11 @@ static class Media
                 // На паузе — чья была, пока играла (иначе YouTube Music, поставленный на паузу на песне, которую Spotify играл последней,
                 // стал бы «Spotify»). И когда они расходятся: на паузе заголовок Spotify меняется раньше, чем Windows пишет «пауза», —
                 // тогда Spotify на всю паузу стал бы «не Spotify», и кнопки повтора и громкость ушли бы к YouTube Music
-                var playingNow = info.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+                var playingNow = play?.Playing == true;
                 if ((playingNow && SpotifyWindow.TitlePlaying) || !ReferenceEquals(s, spotifySession) || lastTrack != spotifyTrack)
                     IsSpotify = Source.Contains("msedgewebview2") && SpotifyWindow.Owns(rawTitle, Artist) && (!playingNow || SpotifyWindow.TitlePlaying);
-                spotifySession = s; spotifyTrack = lastTrack;
+                spotifySession = play == null ? null : s;   // состояние ещё не пришло — решение не окончательное, следующий Refresh решит заново
+                spotifyTrack = lastTrack;
                 IsEmbedded = Source.Contains("msedgewebview2") && PlayerWindow.IsRunning && !IsSpotify;
                 // Браузер (и наш встроенный YouTube Music) не сообщает Windows режим повтора и ♥ —
                 // у встроенного берём их прямо со страницы, иначе кнопка повтора всегда была бы серой.
@@ -285,7 +605,7 @@ static class Media
                 // (реклама или заголовок, которого мы не видели, либо заголовок ещё не сменился) — кнопки YouTube Music его не трогают.
                 // Spotify на паузе — не проверяем: YouTube Music, сменив песню, пишет её на страницу чуть позже Windows, а ♥ новой песни потерялся бы
                 if (IsEmbedded && SpotifyWindow.TitlePlaying && SpotifyWindow.IsRunning && page.Known && page.Title != rawTitle) { IsEmbedded = false; page = default; }
-                Repeat = IsEmbedded && !info.Controls.IsRepeatEnabled ? page.Repeat : info.AutoRepeatMode ?? MediaPlaybackAutoRepeatMode.None;
+                Repeat = IsEmbedded && play?.CanRepeat != true ? page.Repeat : play?.Repeat ?? MediaPlaybackAutoRepeatMode.None;
                 // ♥: играет не наш YouTube Music (или на странице другая песня — например, звук из другой программы на WebView2) — кнопки нет.
                 // Страница не ответила, сердечко ещё от прошлой песни, «пустая» песня между треками или ♥ нажали, пока читали, —
                 // оставляем как было: поправит перепроверка
@@ -295,19 +615,18 @@ static class Media
                 else if (!page.Known && Clock.Now - songAt > TimeSpan.FromSeconds(5)) Liked = null;   // так и не узнали — лучше без кнопки, чем с чужим состоянием
                 // Новая песня: сердечко на странице переключается на неё чуть позже, чем Windows узнаёт название, — перечитаем
                 if (IsEmbedded && lastTrack != song) RecheckLike();
-                IsPlaying = info.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
-                CanShuffle = info.Controls.IsShuffleEnabled;
-                CanRepeat = info.Controls.IsRepeatEnabled;
-                Shuffle = info.IsShuffleActive ?? false;
+                IsPlaying = playingNow;
+                CanShuffle = play?.CanShuffle == true;
+                CanRepeat = play?.CanRepeat == true;
+                Shuffle = play?.ShuffleActive ?? false;
 
-                var time = s.GetTimelineProperties();
-                Duration = time.EndTime - time.StartTime;
-                position = time.Position;
+                Duration = tl == null ? TimeSpan.Zero : tl.End - tl.Start;
+                position = tl?.Position ?? TimeSpan.Zero;
                 // плеер пишет время обновления по часам Windows — переводим «сколько прошло» в наши часы (не пишет — значит «сейчас»)
-                var age = time.LastUpdatedTime.Year > 2000 ? DateTimeOffset.Now - time.LastUpdatedTime : TimeSpan.Zero;
+                var age = tl != null && tl.Updated.Year > 2000 ? DateTimeOffset.Now - tl.Updated : TimeSpan.Zero;
                 if (age > Duration) age = Duration;   // дольше песни — полоска и так в конце; «возраст» в годы (часы поправили после севшей батарейки) уронил бы вычитание
                 positionAt = Clock.Now - (age > TimeSpan.Zero ? age : TimeSpan.Zero);
-                CanSeek = info.Controls.IsPlaybackPositionEnabled && Duration > TimeSpan.Zero;
+                CanSeek = play?.CanSeek == true && Duration > TimeSpan.Zero;
             }
         }
         catch { }   // плеер закрылся посреди запроса — просто ждём следующего события
