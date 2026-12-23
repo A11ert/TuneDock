@@ -177,6 +177,8 @@ static class Media
         var playing = all.FirstOrDefault(IsPlayingNow);
         if (playing != null) return playing;
         var shown = Source;   // запомненное имя: старая сессия могла уже закрыться, и чтение из неё падает
+        // У встроенных YouTube Music и Spotify одно имя (msedgewebview2): из двух на паузе берём главную у Windows — обычно ту, что играла последней
+        if (current != null && shown != null && current.SourceAppUserModelId == shown) return current;
         return all.FirstOrDefault(s => shown != null && s.SourceAppUserModelId == shown) ?? current;
     }
 
@@ -234,7 +236,8 @@ static class Media
             if (s == null)
             {
                 rawTitle = null; Source = null; Artist = ""; Cover = null; coverBytes = Array.Empty<byte>(); IsPlaying = false;
-                Duration = TimeSpan.Zero; CanSeek = CanShuffle = CanRepeat = IsEmbedded = false; Liked = null;
+                Duration = TimeSpan.Zero; CanSeek = CanShuffle = CanRepeat = IsEmbedded = IsSpotify = false; Liked = null;
+                spotifySession = null;
             }
             else
             {
@@ -260,12 +263,28 @@ static class Media
 
                 var info = s.GetPlaybackInfo();
                 Source = s.SourceAppUserModelId;
-                IsEmbedded = Source.Contains("msedgewebview2") && PlayerWindow.IsRunning;
+                // У встроенных YouTube Music и Spotify (оба WebView2) Windows пишет один источник msedgewebview2 — Spotify узнаём
+                // по песне в заголовке его страницы. Всё, что делается только для YouTube Music (повтор и ♥ со страницы,
+                // уборка и сторож звука в PlayerWindow), на песню Spotify не действует, даже когда открыты оба.
+                // Windows пишет «играет», а заголовок Spotify — «на паузе»: играет не он (та же песня в YouTube Music).
+                // Та же сессия с той же песней заново решается, только когда и Windows, и заголовок Spotify говорят «играет».
+                // На паузе — чья была, пока играла (иначе YouTube Music, поставленный на паузу на песне, которую Spotify играл последней,
+                // стал бы «Spotify»). И когда они расходятся: на паузе заголовок Spotify меняется раньше, чем Windows пишет «пауза», —
+                // тогда Spotify на всю паузу стал бы «не Spotify», и кнопки повтора и громкость ушли бы к YouTube Music
+                var playingNow = info.PlaybackStatus == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+                if ((playingNow && SpotifyWindow.TitlePlaying) || !ReferenceEquals(s, spotifySession) || lastTrack != spotifyTrack)
+                    IsSpotify = Source.Contains("msedgewebview2") && SpotifyWindow.Owns(rawTitle, Artist) && (!playingNow || SpotifyWindow.TitlePlaying);
+                spotifySession = s; spotifyTrack = lastTrack;
+                IsEmbedded = Source.Contains("msedgewebview2") && PlayerWindow.IsRunning && !IsSpotify;
                 // Браузер (и наш встроенный YouTube Music) не сообщает Windows режим повтора и ♥ —
                 // у встроенного берём их прямо со страницы, иначе кнопка повтора всегда была бы серой.
                 // Читаем до IsPlaying: пока ждём страницу, полоска не должна считать время по старой позиции
                 var clicks = likeClicks;
                 var page = IsEmbedded ? await PlayerWindow.PageState() : default;
+                // Spotify сейчас играет, а на странице YouTube Music другая песня — это Spotify, но мы его не узнали
+                // (реклама или заголовок, которого мы не видели, либо заголовок ещё не сменился) — кнопки YouTube Music его не трогают.
+                // Spotify на паузе — не проверяем: YouTube Music, сменив песню, пишет её на страницу чуть позже Windows, а ♥ новой песни потерялся бы
+                if (IsEmbedded && SpotifyWindow.TitlePlaying && SpotifyWindow.IsRunning && page.Known && page.Title != rawTitle) { IsEmbedded = false; page = default; }
                 Repeat = IsEmbedded && !info.Controls.IsRepeatEnabled ? page.Repeat : info.AutoRepeatMode ?? MediaPlaybackAutoRepeatMode.None;
                 // ♥: играет не наш YouTube Music (или на странице другая песня — например, звук из другой программы на WebView2) — кнопки нет.
                 // Страница не ответила, сердечко ещё от прошлой песни, «пустая» песня между треками или ♥ нажали, пока читали, —
@@ -393,11 +412,18 @@ static class Media
     public static void Previous() => Safe(() => _ = session?.TrySkipPreviousAsync());
     public static void Seek(TimeSpan to) => Safe(() => _ = session?.TryChangePlaybackPositionAsync(to.Ticks));
 
-    // Можно ли нажать «повтор»/«перемешать»: сам плеер умеет или играет наш встроенный YouTube Music
-    // Сейчас играет наш встроенный YouTube Music (у него Windows пишет источник msedgewebview2)
+    // Сейчас играет наш встроенный YouTube Music (у него Windows пишет источник msedgewebview2; не встроенный Spotify — см. Refresh)
     public static bool IsEmbedded { get; private set; }
+    // Сейчас играет наш встроенный Spotify (источник тоже msedgewebview2). Повтора и ♥ у него нет: страницу Spotify программа не трогает
+    public static bool IsSpotify { get; private set; }
+    static GlobalSystemMediaTransportControlsSession? spotifySession;   // для какой сессии и песни решали «Spotify или нет» (см. Refresh)
+    static string spotifyTrack = "";
+    // Можно ли нажать «повтор»/«перемешать»: сам плеер умеет или играет наш встроенный YouTube Music
     public static bool ShuffleAvailable => CanShuffle || IsEmbedded;
     public static bool RepeatAvailable => CanRepeat || IsEmbedded;
+
+    // Перечитать, что играет: встроенный Spotify сменил песню в заголовке страницы позже, чем Windows сообщила о ней
+    public static void Recheck() => _ = Task.Run(() => Refresh(false, false));
 
     // В YouTube Music «перемешать» — разовое действие, состояния у него нет. Запоминаем сами:
     // «очередь сейчас перемешана». Сбрасывается, когда включили другой плейлист или песню (PlayerWindow.Play)

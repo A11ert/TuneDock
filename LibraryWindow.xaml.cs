@@ -177,6 +177,12 @@ public partial class LibraryWindow : Window
         Closed += (_, _) => Media.Changed -= mark;
         Tick();
 
+        // Кнопка встроенного Spotify — только пока он включён в настройках (включить могут и при открытом окне)
+        Action spotify = () => SpotifyButton.Visibility = Settings.Current.SpotifyPlayer ? Visibility.Visible : Visibility.Collapsed;
+        spotify();
+        Settings.Changed += spotify;
+        Closed += (_, _) => Settings.Changed -= spotify;
+
         // Уже входили раньше: сразу показываем плейлисты из памяти, а свежие подтягиваем в фоне (после запуска плеера, см. выше)
         var cached = Cache.Playlists();
         // «Понравившаяся музыка» в памяти могла остаться на старом языке — берём текущий
@@ -621,5 +627,32 @@ public partial class LibraryWindow : Window
             if (TracksView.IsVisible) TracksStatus.Text = StatusText.Text;   // открыт список песен — там ошибку тоже видно
         }
     }
+
+    // Встроенный Spotify (YouTube Music при этом не запускаем). Запуск его WebView2 на миг забирает фокус — не закрываемся
+    // и возвращаем фокус себе, как в StartPlayer; Open() потом заберёт его, и окно закроется как при клике мимо
+    async void OnShowSpotify(object s, RoutedEventArgs e)
+    {
+        try
+        {
+            if (!SpotifyWindow.IsRunning)
+            {
+                warming = true;
+                try { await SpotifyWindow.Ready(); }
+                finally { warming = false; if (!closed) Activate(); }
+            }
+            if (!Settings.Current.SpotifyPlayer) return;   // пока запускался, Spotify выключили в настройках — не создаём его заново
+            await SpotifyWindow.Ready();   // окно уже создано, но WebView2 ещё запускается — ждём, иначе при сбое осталось бы пустое окно
+            // Фокус уходит нашему окну Spotify — это обычный уход, а не «игра свернулась из-за нас»: не забираем фокус обратно (см. Deactivated)
+            focusedAt = null;
+            SpotifyWindow.Open();
+        }
+        catch (Exception ex)   // нет WebView2 — пишем ошибку, а не показываем пустое окно
+        {
+            if (!Settings.Current.SpotifyPlayer) return;   // выключили, пока запускался, — это не ошибка
+            StatusText.Text = Loc.T("Failed") + ex.Message;
+            if (TracksView.IsVisible) TracksStatus.Text = StatusText.Text;
+        }
+    }
+
     void OnSettings(object s, RoutedEventArgs e) => SettingsWindow.Open();
 }

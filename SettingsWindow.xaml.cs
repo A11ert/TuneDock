@@ -99,6 +99,16 @@ public partial class SettingsWindow : Window
 
     void OnUpdate(object s, RoutedEventArgs e) => Updates.OpenPage();
 
+    // Выйти из встроенного Spotify. Кнопка гаснет — видно, что нажалось (снова доступна, когда настройки откроют заново).
+    // Сама по себе выключенная кнопка с нашим шаблоном не тускнеет — гасим вручную
+    void OnSpotifySignOut(object s, RoutedEventArgs e)
+    {
+        SpotifyWindow.SignOut();
+        var b = (Button)s;
+        b.IsEnabled = false;
+        b.Opacity = 0.4;
+    }
+
     // --- Горячая клавиша ---
     bool recording;   // ждём, какое сочетание нажмут
 
@@ -157,8 +167,8 @@ public partial class SettingsWindow : Window
     {
         if (PageLook == null) return;   // ещё строится окно
         var page = s == NavMini ? PageMini : s == NavBar ? PageBar : s == NavToast ? PageToast
-                 : s == NavSystem ? PageSystem : PageLook;
-        foreach (var p in new[] { PageLook, PageMini, PageBar, PageToast, PageSystem })
+                 : s == NavSpotify ? PageSpotify : s == NavSystem ? PageSystem : PageLook;
+        foreach (var p in new[] { PageLook, PageMini, PageBar, PageToast, PageSpotify, PageSystem })
             p.Visibility = p == page ? Visibility.Visible : Visibility.Collapsed;
         Anim.Appear(page, 12, 240);
     }

@@ -149,6 +149,15 @@ static class Loc
         // ♥ у песни встроенного YouTube Music
         ["Like"] = ("Like", "Нравится"),
         ["Unlike"] = ("Remove from Liked music", "Убрать из понравившихся"),
+
+        // Встроенный Spotify
+        ["NavSpotify"] = ("Spotify", "Spotify"),
+        ["BuiltInSpotify"] = ("Built-in Spotify", "Встроенный Spotify"),
+        ["BuiltInSpotifyHint"] = ("Spotify's website inside TuneDock — no Spotify app needed. Open it from My music. Takes about 600 MB of memory while it runs. Unofficial.",
+                                  "Сайт Spotify внутри TuneDock — приложение Spotify не нужно. Открывается из «Моей музыки». Пока работает, занимает ~600 МБ памяти. Неофициально."),
+        ["OpenSpotify"] = ("Open Spotify", "Открыть Spotify"),
+        ["SignOutSpotify"] = ("Sign out of Spotify", "Выйти из Spotify"),
+        ["SignOut"] = ("Sign out", "Выйти"),
     };
 
     public static string T(string key) =>

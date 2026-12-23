@@ -45,6 +45,9 @@ public class AppSettings
     public int MouseButton { get; set; } = 0;   // то же окно по боковой кнопке мыши: 0 нет, 1 «назад», 2 «вперёд»
     public bool CheckUpdates { get; set; } = true;   // раз в день спрашивать у GitHub, нет ли новой версии
     public string UpdateNotified { get; set; } = ""; // о какой версии уже было уведомление (каждая — один раз)
+
+    // Встроенный Spotify (сайт open.spotify.com в WebView2): неофициально и +~600 МБ памяти, пока открыт, — поэтому по умолчанию выключен
+    public bool SpotifyPlayer { get; set; }
 }
 
 static class Settings

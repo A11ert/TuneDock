@@ -39,9 +39,9 @@ static class Volume
     public static void ToggleMute() => Use(d => d.AudioEndpointVolume.Mute = !d.AudioEndpointVolume.Mute, false);
 
     // --- Громкость только музыки ---
-    // Это звук программы, которая сейчас играет (браузер, Spotify, встроенный YouTube Music), — тот же ползунок,
+    // Это звук программы, которая сейчас играет (браузер, приложение Spotify, встроенные YouTube Music или Spotify), — тот же ползунок,
     // что в «Микшере громкости» Windows. Игры, Discord и остальное не трогаем.
-    // Вызывать только из UI-потока: процессы встроенного плеера спрашиваем у WebView2
+    // Вызывать только из UI-потока: процессы встроенных плееров спрашиваем у WebView2
 
     // Громкость музыки и «выключена ли»; null — не нашли звук играющей программы (ничего не играет или плеер незнакомый)
     public static (float Level, bool Muted)? ReadMusic() => Use(d =>
@@ -96,7 +96,8 @@ static class Volume
     {
         var source = Media.Source;
         if (string.IsNullOrEmpty(source)) return;
-        var embedded = Media.IsEmbedded ? PlayerWindow.ProcessIds() : null;   // у WebView2 спрашиваем один раз, а не на каждое устройство
+        // у WebView2 спрашиваем один раз, а не на каждое устройство. У встроенных плееров свои процессы — двигаем только того, что играет
+        var embedded = Media.IsSpotify ? SpotifyWindow.ProcessIds() : Media.IsEmbedded ? PlayerWindow.ProcessIds() : null;
 
         // true — нашли на устройстве хоть одну сессию музыки
         bool On(MMDevice d)

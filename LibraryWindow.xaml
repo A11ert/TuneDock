@@ -46,6 +46,8 @@
                 <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="28" Height="28" FontSize="11" Content="&#xE8BB;" Click="OnClose" ToolTip="{DynamicResource L.Close}"/>
                 <Button DockPanel.Dock="Right" x:Name="AccountButton" Style="{StaticResource IconButton}" Width="28" Height="28" FontSize="14" Content="&#xE77B;" Click="OnAccount"/>
                 <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="28" Height="28" FontSize="14" Content="&#xE8A7;" Click="OnShowPlayer" ToolTip="{DynamicResource L.OpenYTM}"/>
+                <!-- Встроенный Spotify — только если он включён в настройках -->
+                <Button DockPanel.Dock="Right" x:Name="SpotifyButton" Style="{StaticResource IconButton}" Width="28" Height="28" FontSize="14" Content="&#xE7F6;" Click="OnShowSpotify" ToolTip="{DynamicResource L.OpenSpotify}" Visibility="Collapsed"/>
                 <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="28" Height="28" FontSize="14" Content="&#xE713;" Click="OnSettings" ToolTip="{DynamicResource L.Settings}"/>
                 <TextBlock Text="{DynamicResource L.MyMusic}" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
             </DockPanel>
