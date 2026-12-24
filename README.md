@@ -1,49 +1,74 @@
 <p align="center">
-  <img src="docs/promo.png" alt="TuneDock — change how it looks, know what's playing, songs from your playlists, detailed configuration">
+  <img src="docs/hero.webp" alt="TuneDock above the Windows taskbar">
 </p>
 
 <p align="center">
-  A mini music player for Windows 11. It shows what's playing in any app, sits on your desktop or in the taskbar,
-  and plays YouTube Music or Spotify without a browser tab.
-</p>
-
-<p align="center">
-  <a href="https://github.com/A11ert/TuneDock/releases/latest/download/TuneDock.zip"><img src="https://img.shields.io/badge/Download-TuneDock.zip-8b5cf6?style=for-the-badge" alt="Download TuneDock.zip"></a>
-</p>
-
-<p align="center">
-  <a href="https://github.com/A11ert/TuneDock/releases"><img src="https://img.shields.io/github/downloads/A11ert/TuneDock/total?label=downloads" alt="Downloads"></a>
+  <a href="https://github.com/A11ert/TuneDock/releases/latest"><img src="https://img.shields.io/github/v/release/A11ert/TuneDock?label=version&color=8b5cf6" alt="Version"></a>
+  <a href="https://github.com/A11ert/TuneDock/releases"><img src="https://img.shields.io/github/downloads/A11ert/TuneDock/total?label=downloads&color=2f6df6" alt="Downloads"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-444" alt="MIT License"></a>
 </p>
 
 <p align="center"><b>English</b> · <a href="docs/README.ru.md">Русский</a></p>
 
+**TuneDock is a small music player that always stays at hand.** It shows what's playing in any app, lives on your desktop
+or right in the taskbar, and plays YouTube Music or Spotify without a browser tab. Free and open source.
+
 ## Install
 
-1. **[Download TuneDock.zip](https://github.com/A11ert/TuneDock/releases/latest/download/TuneDock.zip)** and unzip it anywhere.
+<a href="https://github.com/A11ert/TuneDock/releases/latest/download/TuneDock.zip"><img src="https://img.shields.io/badge/Download-TuneDock.zip-8b5cf6?style=for-the-badge" alt="Download TuneDock.zip"></a>
+
+1. Download **[TuneDock.zip](https://github.com/A11ert/TuneDock/releases/latest/download/TuneDock.zip)** and unzip it anywhere.
 2. Run **TuneDock.exe**. The mini player appears on your screen.
 3. If Windows shows *"Windows protected your PC"*, click **More info → Run anyway**. It appears because the app is not code-signed;
    the file's SHA-256 is in the [release notes](https://github.com/A11ert/TuneDock/releases/latest).
 
-That's all: on Windows 11 there is nothing else to install.
-TuneDock starts with Windows; you can turn that off in **Settings → System**.
+On Windows 11 there is nothing else to install. TuneDock starts with Windows; you can turn that off in **Settings → System**.
 To update, exit TuneDock and replace `TuneDock.exe` with the new one; your settings are kept.
 
-## First steps
+## What it can do
 
-- **Play music in any app** and it shows up in the player.
-- **Click the player** to open *My music*. Click the **person icon** and sign in to see your YouTube Music playlists.
-- **Prefer Spotify?** Right-click the ♪ icon near the clock → **Settings → Music → Spotify**. A free account works.
-- **Drag the player** to the screen edge to hide it, or onto the taskbar to turn it into a widget.
-- **Press Alt + ~** to open the player at your mouse, even in games.
+- **Works with any player:** Spotify, YouTube Music, browsers and more
+- **Sits in the taskbar** as a small widget, or **hides behind the screen edge** until you need it
+- **Plays YouTube Music or Spotify itself**, with your playlists and search
+- **Opens at your mouse** with Alt + ~, even in games
+- **Separate volume for music**, so your game and calls stay as they are
+- **Lyrics in sync** above the player (off by default)
+- **Your colors:** light and dark themes, Mica and Acrylic, accent colors, sizes
+- **Stays out of the way:** hides in games and fullscreen video
+
+## In your taskbar
+
+Drag the player onto the taskbar and it becomes a widget. Scroll over it to change the music volume, drag it up to get the player back.
 
 <p align="center">
-  <img src="docs/taskbar.png" width="423" alt="Taskbar widget">
+  <img src="docs/widget.webp" width="800" alt="TuneDock widget in the Windows taskbar">
 </p>
+
+## Your music, without a browser tab
+
+- **YouTube Music:** click the player, then the **person icon**, and sign in.
+- **Spotify:** right-click the ♪ icon near the clock → **Settings → Music → Spotify**. A free account works.
+
+<table align="center">
+  <tr>
+    <td align="center"><img src="docs/my-music.webp" width="400" alt="Songs of a playlist in My music"><br>Click the player: volume, search and playlists</td>
+    <td align="center"><img src="docs/at-mouse.webp" width="400" alt="The player opened at the mouse"><br>Press <b>Alt + ~</b>: the same window at your mouse</td>
+  </tr>
+</table>
 
 ### Spotify playlists in My music
 
 They need a one-time setup with a Client ID: [4 steps](docs/GUIDE.md#spotify-playlists-in-my-music).
 Without it, Spotify still plays and search works.
+
+## Make it yours
+
+<table align="center">
+  <tr>
+    <td align="center"><img src="docs/dark.webp" width="400" alt="Dark theme with a purple accent"><br>Dark</td>
+    <td align="center"><img src="docs/light.webp" width="400" alt="Light theme with a green accent"><br>Light</td>
+  </tr>
+</table>
 
 ## More
 
@@ -51,6 +76,8 @@ Without it, Spotify still plays and search works.
 - [Requirements, Windows 10](docs/GUIDE.md#requirements)
 - [Privacy, sign out, uninstall](docs/GUIDE.md#privacy)
 - [Build from source](docs/GUIDE.md#build-from-source)
+
+Found a bug or have an idea? [Open an issue](https://github.com/A11ert/TuneDock/issues).
 
 Unofficial. Not affiliated with Google, YouTube, Spotify or Microsoft ([details](docs/GUIDE.md#disclaimer)).
 Look inspired by [FluentFlyout](https://github.com/unchihugo/FluentFlyout). [MIT License](LICENSE).

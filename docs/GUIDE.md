@@ -2,6 +2,10 @@
 
 [← Short page and install](../README.md) · **English** · [Русский](GUIDE.ru.md)
 
+<p align="center"><img src="promo.png" alt="TuneDock in four pictures"></p>
+
+<p align="center"><img src="taskbar.png" width="423" alt="Taskbar widget"></p>
+
 ## Features
 
 - **Works with any player** — Spotify, YouTube Music, browsers, and anything else that shows up in the Windows media controls.
