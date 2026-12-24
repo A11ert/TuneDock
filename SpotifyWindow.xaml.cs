@@ -65,6 +65,9 @@ public partial class SpotifyWindow : Window
             if (e.Kind == CoreWebView2ScriptDialogKind.Beforeunload) e.Accept();
         };
         core.DocumentTitleChanged += (_, _) => OnTitle(core.DocumentTitle);
+        // По звуку встроенные YouTube Music и Spotify не играют вместе (OnePlayer): заиграл Spotify — YouTube Music на паузу
+        OnePlayer.Reset(true);
+        try { core.IsDocumentPlayingAudioChanged += (_, _) => OnePlayer.Changed(true, core.IsDocumentPlayingAudio); } catch { }
         core.Navigate("https://open.spotify.com/");
         Memory(Parked);
     }
@@ -79,6 +82,7 @@ public partial class SpotifyWindow : Window
     {
         var now = title.Contains(" • ") && !title.EndsWith("| Spotify");
         if (now == TitlePlaying && (!now || title == playing)) return;
+        if (TitlePlaying && !now) OnePlayer.SpotifyTitleOff();   // поставили на паузу (или переход между песнями)
         TitlePlaying = now;
         if (now) playing = title;
         // Windows могла сообщить новую песню (или «играет») раньше, чем сменился заголовок, — тогда Media не узнал бы в ней Spotify до следующего события
@@ -165,6 +169,7 @@ public partial class SpotifyWindow : Window
         if (s == null) return;
         instance = null;
         playing = null; TitlePlaying = false;
+        OnePlayer.Reset(true);   // замолчал насовсем — следующий запуск начнёт с чистого листа
         s.dead = true;   // OnClosing больше не прячет окно
         try { s.Web.Dispose(); } catch { }   // освобождаем WebView2 сразу, а не при выходе из программы: процесс браузера закроется, музыка смолкнет
         try { s.Close(); } catch { }

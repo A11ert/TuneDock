@@ -374,15 +374,50 @@ static class Media
         if (m != null && m.Playing && m != shownT && Array.Exists(tracked, t => t == m)) OnCurrentChanged();
     }
 
-    static async Task<string?> Song(GlobalSystemMediaTransportControlsSession s)
+    // Заиграл встроенный YouTube Music — ставим встроенный Spotify на паузу (OnePlayer) так же, как кнопка паузы Windows:
+    // страницу Spotify программа не трогает. Оба пишут Windows одно имя (msedgewebview2) — сессию Spotify узнаём по песне
+    // из заголовка его страницы, сессию YouTube Music — по песне на его странице (название и исполнитель).
+    // Песню Spotify не узнали (реклама) — годится единственная оставшаяся сессия, но только если YouTube Music узнан точно
+    // и у всех сессий есть песня: Spotify звучит, значит, его сессия среди них. Одна и та же песня у обоих — не угадываем
+    // (как и всё неясное: лучше оба поиграют, чем пауза у чужой программы). Не из UI-потока
+    public static async Task<bool> PauseSpotify()
+    {
+        if (!SpotifyWindow.IsRunning) return false;
+        var ytmSong = PlayerWindow.IsRunning ? await PlayerWindow.PageSong().ConfigureAwait(false) : null;
+        var owned = new List<Tracked>();
+        var rest = new List<Tracked>();
+        int ytmHits = 0;
+        var unknown = false;
+        foreach (var t in tracked)
+        {
+            if (!t.Id.Contains("msedgewebview2")) continue;
+            if (await Props(t.S).ConfigureAwait(false) is not { } p) { unknown = true; continue; }   // закрылась или без песни
+            var isYtm = ytmSong is { } y && p.Title == y.Title && p.Artist == y.Artist;
+            var isSpotify = SpotifyWindow.Owns(p.Title, p.Artist);
+            if (isYtm && isSpotify) return false;
+            if (isYtm) ytmHits++;
+            else if (isSpotify) owned.Add(t);
+            else rest.Add(t);
+        }
+        var target = owned.Count == 1 ? owned[0]
+            : owned.Count == 0 && ytmHits == 1 && !unknown && rest.Count == 1 ? rest[0] : null;
+        if (target == null) return false;
+        try { return await target.S.TryPauseAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false); }
+        catch { return false; }
+    }
+
+    static async Task<(string Title, string Artist)?> Props(GlobalSystemMediaTransportControlsSession s)
     {
         try
         {
             var p = await s.TryGetMediaPropertiesAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false);
-            return string.IsNullOrEmpty(p.Title) ? null : p.Title + "|" + p.Artist;   // без названия не сравниваем
+            return string.IsNullOrEmpty(p.Title) ? null : (p.Title, p.Artist ?? "");   // без названия не узнаём
         }
         catch { return null; }
     }
+
+    static async Task<string?> Song(GlobalSystemMediaTransportControlsSession s) =>
+        await Props(s).ConfigureAwait(false) is { } p ? p.Title + "|" + p.Artist : null;   // без названия не сравниваем
 
     // Сторож. Windows иногда не присылает событие о смене песни (или плеер тихо закрыл свою сессию и открыл новую,
     // а событие о новой не пришло) — и на экране минутами висела прошлая песня, хотя играла уже другая.

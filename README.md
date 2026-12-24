@@ -33,7 +33,8 @@
 - **Spotify built in** (optional, off by default) — the regular Spotify website (open.spotify.com) in a window inside TuneDock:
   no Spotify app needed, and a free Spotify account works. Turn it on in Settings → Spotify, then open it with the headphones button
   in the library window, sign in, start some music and close the window — the music keeps playing in the background and shows up
-  in the mini player like any other player. Spotify playlists are not listed in the library. While it runs it takes about 600 MB
+  in the mini player like any other player. The built-in Spotify and the built-in YouTube Music never play at the same time: start
+  one and the other pauses (other apps are left alone). Spotify playlists are not listed in the library. While it runs it takes about 600 MB
   more memory; turning the option off closes it. Unofficial.
 - **Two volume sliders** in the library window: the Windows volume, and the volume of the app that plays the music
   (the same slider as in the Windows volume mixer) — turn the music down without touching your game or call.
@@ -215,6 +216,7 @@ TuneDock — мини-плеер для Windows 11 поверх всех око�
 **Встроенный Spotify** (по умолчанию выключен): обычный сайт Spotify (open.spotify.com) в окне внутри TuneDock — приложение Spotify
 не нужно, подходит и бесплатный аккаунт. Включите Settings → Spotify → *Built-in Spotify*, откройте его кнопкой с наушниками в окне плейлистов,
 войдите, включите музыку и закройте окно — музыка играет дальше и видна в мини-плеере, как музыка из любого другого плеера.
+Встроенные Spotify и YouTube Music не играют одновременно: включили один — второй встаёт на паузу (другие программы не трогаются).
 Плейлисты Spotify в окне плейлистов не показываются. Пока он запущен, программе нужно ещё ~600 МБ памяти; выключили — окно Spotify
 закрывается, а профиль остаётся (удалите папку `spotify-webview`, чтобы убрать вход). Вход хранится в отдельном профиле
 `%AppData%\TuneDock\spotify-webview` (если входили через Google, Apple или Facebook — там и их cookie); Spotify видит, что вы слушаете,
