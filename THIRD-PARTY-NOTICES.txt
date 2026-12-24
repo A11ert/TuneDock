@@ -151,3 +151,10 @@ MIT License, Copyright (c) .NET Foundation and Contributors.
 Third-party notices of the .NET runtime: https://github.com/dotnet/runtime/blob/main/THIRD-PARTY-NOTICES.TXT
 WPF: https://github.com/dotnet/wpf/blob/main/THIRD-PARTY-NOTICES.TXT
 Windows Forms: https://github.com/dotnet/winforms/blob/main/THIRD-PARTY-NOTICES.TXT
+==============================================================================
+Spotify logo (shown next to Spotify playlists and songs in My music)
+https://developer.spotify.com/documentation/design
+
+Spotify and the Spotify logo are trademarks of Spotify AB. The logo is used unchanged, only to
+show where the content comes from; it is not covered by TuneDock's license. TuneDock is not
+affiliated with, sponsored or endorsed by Spotify.

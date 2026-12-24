@@ -156,8 +156,31 @@ static class Loc
         ["BuiltInSpotifyHint"] = ("Spotify's website inside TuneDock — no Spotify app needed. Open it from My music. Takes about 600 MB of memory while it runs. Unofficial.",
                                   "Сайт Spotify внутри TuneDock — приложение Spotify не нужно. Открывается из «Моей музыки». Пока работает, занимает ~600 МБ памяти. Неофициально."),
         ["OpenSpotify"] = ("Open Spotify", "Открыть Spotify"),
-        ["SignOutSpotify"] = ("Sign out of Spotify", "Выйти из Spotify"),
+        ["SignOutSpotify"] = ("Sign out of built-in Spotify", "Выйти из встроенного Spotify"),
         ["SignOut"] = ("Sign out", "Выйти"),
+
+        // Плейлисты Spotify в «Моей музыке»
+        ["LikedSongs"] = ("Liked Songs", "Любимые треки"),
+        ["SpotifyLists"] = ("Spotify playlists in My music", "Плейлисты Spotify в «Моей музыке»"),
+        ["SpotifyListsHint"] = ("Paste the Client ID of a Spotify developer app. Its owner needs Premium; the others can use a free account.",
+                                "Вставьте Client ID приложения Spotify. Premium нужен его владельцу, остальным хватит бесплатного аккаунта."),
+        ["SpotifyHowTo"] = ("How to get a Client ID", "Как получить Client ID"),
+        ["SpotifyConnect"] = ("Connect", "Подключить"),
+        ["SpotifyDisconnect"] = ("Disconnect", "Отключить"),
+        ["Cancel"] = ("Cancel", "Отмена"),
+        ["SpotifyWaiting"] = ("Finish signing in in your browser…", "Закончите вход в браузере…"),
+        ["SpotifyConnected"] = ("Connected: {0}", "Подключено: {0}"),
+        ["SpotifyDonePage"] = ("Done, go back to TuneDock.", "Готово, вернитесь в TuneDock."),
+        ["SpotifyCancelled"] = ("Sign-in cancelled", "Вход отменён"),
+        ["SpotifyTimeout"] = ("Sign-in took too long, try again", "Вход занял слишком много времени, попробуйте ещё раз"),
+        ["SpotifyPortBusy"] = ("Port 43117 is in use by another program", "Порт 43117 занят другой программой"),
+        ["SpotifyBadClient"] = ("Spotify doesn't know this Client ID", "Spotify не знает такой Client ID"),
+        ["SpotifyExpired"] = ("Spotify sign-in expired, connect again in Settings", "Вход в Spotify истёк, подключитесь заново в настройках"),
+        ["SpotifyForbidden"] = ("Spotify refused: the app owner needs Premium, and your Spotify email must be in the app's User Management",
+                                "Spotify отказал: владельцу приложения нужен Premium, а ваша почта Spotify должна быть там в User Management"),
+        ["SpotifyClosedList"] = ("Spotify doesn't share the songs of this playlist, but you can play it", "Spotify не отдаёт песни этого плейлиста, но его можно включить"),
+        ["SpotifyBusy"] = ("Too many requests to Spotify, try again later", "Слишком много запросов к Spotify, попробуйте позже"),
+        ["SpotifyNoAnswer"] = ("Spotify isn't responding", "Spotify не отвечает"),
     };
 
     public static string T(string key) =>

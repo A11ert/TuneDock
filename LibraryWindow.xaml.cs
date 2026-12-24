@@ -6,12 +6,17 @@ using System.Windows.Input;
 
 namespace TuneDock;
 
-// Плейлист из аккаунта YouTube Music
-public record Playlist(string Name, string Url);
+// Плейлист из аккаунта YouTube Music или Spotify. Spotify — id плейлиста там (у YouTube Music null),
+// Snapshot — номер версии: не поменялся — песни заново не загружаем
+public record Playlist(string Name, string Url, string? Spotify = null, string? Snapshot = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore] public string Glyph => Spotify == TuneDock.Spotify.Liked ? "\uEB51" : "\uE8D6";   // ♥ у «Любимых треков», нота у остальных
+}
 
 public partial class LibraryWindow : Window
 {
     readonly ObservableCollection<Playlist> playlists = new();
+    readonly ObservableCollection<Playlist> spotifyLists = new();   // отдельно: по playlists решаем, вошли ли в YouTube Music
     bool closed, signingIn, closingAnimated, shown;
     bool warming;   // сейчас запускается встроенный плеер — потерю фокуса не считаем «кликом мимо»
     readonly Window anchor;   // мини-плеер или виджет в панели задач, рядом с которым стоим
@@ -45,6 +50,7 @@ public partial class LibraryWindow : Window
     {
         InitializeComponent();
         PlaylistList.ItemsSource = playlists;
+        SpotifyList.ItemsSource = spotifyLists;
 
         // Рядом с плеером, по правому краю. Высота окна — по содержимому (без пустого места),
         // поэтому до первого показа прячем его за экран, а потом ставим над плеером
@@ -183,6 +189,12 @@ public partial class LibraryWindow : Window
         Settings.Changed += spotify;
         Closed += (_, _) => Settings.Changed -= spotify;
 
+        // Плейлисты Spotify — если его подключили в настройках (подключить и отключить могут и при открытом окне)
+        Action lists = () => Dispatcher.BeginInvoke(() => { if (!closed) _ = LoadSpotify(); });
+        Spotify.Changed += lists;
+        Closed += (_, _) => Spotify.Changed -= lists;
+        _ = LoadSpotify();
+
         // Уже входили раньше: сразу показываем плейлисты из памяти, а свежие подтягиваем в фоне (после запуска плеера, см. выше)
         var cached = Cache.Playlists();
         // «Понравившаяся музыка» в памяти могла остаться на старом языке — берём текущий
@@ -306,7 +318,8 @@ public partial class LibraryWindow : Window
     {
         if (quietRows) return;
         var row = (FrameworkElement)s;
-        var i = playlists.IndexOf((Playlist)row.DataContext);
+        var p = (Playlist)row.DataContext;
+        var i = p.Spotify == null ? playlists.IndexOf(p) : playlists.Count + spotifyLists.IndexOf(p);
         Anim.Appear(row, 6, 220, 80 + Math.Min(i, 12) * 35);
     }
 
@@ -364,6 +377,31 @@ public partial class LibraryWindow : Window
         }
         finally { loading = false; }
         ShowAccountButton();
+    }
+
+    // Плейлисты Spotify: уже загруженные показываем сразу, свежие подтягиваем в фоне. Не подключён — раздела просто нет.
+    // Ошибки пишем только в свой заголовок: YouTube Music они не касаются
+    async Task LoadSpotify()
+    {
+        SpotifyList.Visibility = Spotify.Connected ? Visibility.Visible : Visibility.Collapsed;
+        SpotifyHead.Visibility = Spotify.Connected || Spotify.Expired ? Visibility.Visible : Visibility.Collapsed;
+        if (!Spotify.Connected) { spotifyLists.Clear(); SpotifyStatus.Text = Loc.T("SpotifyExpired"); return; }
+        Show(Spotify.Loaded);
+        SpotifyStatus.Text = spotifyLists.Count == 0 ? Loc.T("Loading") : "";
+        try
+        {
+            var fresh = await Task.Run(Spotify.Playlists);
+            if (!closed && Spotify.Connected) { Show(fresh); SpotifyStatus.Text = ""; }
+        }
+        catch (Exception ex) { SpotifyStatus.Text = Spotify.Why(ex); }
+
+        void Show(List<Playlist>? list)
+        {
+            if (list == null || spotifyLists.Skip(1).SequenceEqual(list.Skip(1)) && spotifyLists.Count > 0) return;   // не поменялось (первые — «Любимые треки») — строки не мигают
+            if (spotifyLists.Count > 0) quietRows = true;
+            spotifyLists.Clear();
+            foreach (var p in list) spotifyLists.Add(p.Spotify == Spotify.Liked ? p with { Name = Loc.T("LikedSongs") } : p);   // язык могли сменить
+        }
     }
 
     // Заранее загружаем песни плейлистов, которых ещё нет в памяти — тогда и первый клик мгновенный
@@ -483,6 +521,7 @@ public partial class LibraryWindow : Window
     async void OnPlaylistClick(object s, MouseButtonEventArgs e)
     {
         var p = (Playlist)((FrameworkElement)s).DataContext;
+        if (p.Spotify != null) { await OpenSpotifyList(p); return; }
         opened = p;
         openedId = ListId(p);
         TracksTitle.Text = p.Name;
@@ -515,6 +554,27 @@ public partial class LibraryWindow : Window
         }
     }
 
+    // То же для плейлиста Spotify: сначала из памяти или первая страница, потом весь список
+    async Task OpenSpotifyList(Playlist p)
+    {
+        opened = p;
+        TracksTitle.Text = p.Name;
+        TrackList.ItemsSource = null;
+        var had = Spotify.LoadedTracks(p);
+        if (had != null) ShowTracks(had);
+        else TracksStatus.Text = Loc.T("LoadingSongs");
+        ShowScreen(tracks: true);
+        try
+        {
+            var all = await Task.Run(() => Spotify.Tracks(p, first => Dispatcher.BeginInvoke(() =>
+            {
+                if (opened == p && TrackList.ItemsSource == null) { ShowTracks(first); TracksStatus.Text = Loc.T("LoadingSongs"); }
+            })));
+            if (opened == p && (had == null || !Cache.Same(had, all))) ShowTracks(all);
+        }
+        catch (Exception ex) { if (opened == p && had == null) TracksStatus.Text = Spotify.Why(ex); }
+    }
+
     bool animateRows;   // анимируем появление строк только при первом показе списка
 
     void ShowTracks(List<Track> tracks)
@@ -528,6 +588,7 @@ public partial class LibraryWindow : Window
     // Переключение экранов: плейлисты <-> песни (новый экран плавно выезжает)
     void ShowScreen(bool tracks)
     {
+        SpotifyMark.Visibility = opened?.Spotify != null ? Visibility.Visible : Visibility.Collapsed;   // песни из Spotify — с его логотипом
         PlaylistsView.Visibility = tracks ? Visibility.Collapsed : Visibility.Visible;
         TracksView.Visibility = tracks ? Visibility.Visible : Visibility.Collapsed;
         var shown = tracks ? (FrameworkElement)TracksView : PlaylistsView;
@@ -547,6 +608,7 @@ public partial class LibraryWindow : Window
     async void OnPlayAll(object s, RoutedEventArgs e)
     {
         if (opened == null) return;
+        if (opened.Spotify != null) { await PlaySpotify(Spotify.PlayAll(opened)); return; }
         try
         {
             await PlayerWindow.Play("https://music.youtube.com/watch?list=" + openedId);
@@ -559,12 +621,31 @@ public partial class LibraryWindow : Window
     async void OnTrackClick(object s, MouseButtonEventArgs e)
     {
         var t = (Track)((FrameworkElement)s).DataContext;
+        if (opened?.Spotify != null) { await PlaySpotify(Spotify.Play(t)); return; }
         try
         {
             await PlayerWindow.Play($"https://music.youtube.com/watch?v={t.VideoId}&list={openedId}");
             await HintIfNotSignedIn();
         }
         catch (Exception ex) { TracksStatus.Text = Loc.T("Failed") + ex.Message; }   // нет WebView2 или он не запустился — не роняем программу
+    }
+
+    // Песню Spotify играет встроенный Spotify (окно не показываем). Он выключен в настройках — открываем обычный браузер
+    async Task PlaySpotify(string url)
+    {
+        try
+        {
+            if (!Settings.Current.SpotifyPlayer)
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
+                return;
+            }
+            if (!await StartSpotify(url)) return;
+            if (await SpotifyWindow.Play(url)) return;
+            focusedAt = null;   // окно Spotify забирает фокус — это не «игра свернулась» (см. OnShowSpotify)
+            SpotifyWindow.Open();   // там ещё не вошли — пусть войдут
+        }
+        catch (Exception ex) { if (Settings.Current.SpotifyPlayer) TracksStatus.Text = Loc.T("Failed") + ex.Message; }
     }
 
     // Окно YouTube Music не открываем — музыка играет в фоне. Не вошли там в аккаунт — только подсказка
@@ -630,18 +711,29 @@ public partial class LibraryWindow : Window
 
     // Встроенный Spotify (YouTube Music при этом не запускаем). Запуск его WebView2 на миг забирает фокус — не закрываемся
     // и возвращаем фокус себе, как в StartPlayer; Open() потом заберёт его, и окно закроется как при клике мимо
+    async Task<bool> StartSpotify(string? url = null)
+    {
+        if (!SpotifyWindow.IsRunning)
+        {
+            warming = true;
+            try { await SpotifyWindow.Ready(url); }
+            finally
+            {
+                warming = false;
+                // Пока запускался, кликнули мимо — фокус уже не вернуть: закрываемся, как при клике мимо (как в Loaded). Музыка всё равно заиграет
+                if (!closed && !Activate() && !(!UserLeaving() && GameJustMinimized() && TakeFocus())) Close();
+            }
+        }
+        if (!Settings.Current.SpotifyPlayer) return false;   // пока запускался, Spotify выключили в настройках — не создаём его заново
+        await SpotifyWindow.Ready();   // окно уже создано, но WebView2 ещё запускается — ждём, иначе при сбое осталось бы пустое окно
+        return true;
+    }
+
     async void OnShowSpotify(object s, RoutedEventArgs e)
     {
         try
         {
-            if (!SpotifyWindow.IsRunning)
-            {
-                warming = true;
-                try { await SpotifyWindow.Ready(); }
-                finally { warming = false; if (!closed) Activate(); }
-            }
-            if (!Settings.Current.SpotifyPlayer) return;   // пока запускался, Spotify выключили в настройках — не создаём его заново
-            await SpotifyWindow.Ready();   // окно уже создано, но WebView2 ещё запускается — ждём, иначе при сбое осталось бы пустое окно
+            if (!await StartSpotify()) return;
             // Фокус уходит нашему окну Spotify — это обычный уход, а не «игра свернулась из-за нас»: не забираем фокус обратно (см. Deactivated)
             focusedAt = null;
             SpotifyWindow.Open();

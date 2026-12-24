@@ -395,6 +395,22 @@
                                 </StackPanel>
                             </DockPanel>
                         </Border>
+                        <!-- Плейлисты Spotify в «Моей музыке»: Client ID с developer.spotify.com и вход в браузере -->
+                        <Border Style="{StaticResource SettingCard}">
+                            <DockPanel>
+                                <TextBlock Text="&#xE8D6;" Style="{StaticResource CardIcon}"/>
+                                <Border Style="{StaticResource Pill}">
+                                    <Button x:Name="SpotifyConnectButton" Style="{StaticResource KeyButton}" Click="OnSpotifyConnect"/>
+                                </Border>
+                                <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
+                                    <TextBlock Text="{DynamicResource L.SpotifyLists}" TextWrapping="Wrap"/>
+                                    <TextBlock x:Name="SpotifyNote" Foreground="{DynamicResource Fg2}" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                    <TextBox x:Name="SpotifyId" Style="{StaticResource Field}" Tag="Client ID" MaxLength="64" Margin="0,8,0,0"/>
+                                    <TextBlock x:Name="SpotifyHelp" Text="{DynamicResource L.SpotifyHowTo}" Foreground="{DynamicResource Accent}" FontSize="12" Cursor="Hand"
+                                               HorizontalAlignment="Left" Margin="0,8,0,0" MouseLeftButtonUp="OnSpotifyHelp"/>
+                                </StackPanel>
+                            </DockPanel>
+                        </Border>
                         <Border Style="{StaticResource SettingCard}">
                             <DockPanel>
                                 <TextBlock Text="&#xE77B;" Style="{StaticResource CardIcon}"/>

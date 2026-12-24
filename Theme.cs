@@ -69,13 +69,13 @@ static class Theme
 
         if (IsLight)
         {
-            Set("Fg", "#1A1A1A"); Set("Fg2", "#99000000"); Set("Fg3", "#73000000");
+            Set("Fg", "#1A1A1A"); Set("Fg2", "#99000000"); Set("Fg3", "#73000000"); Set("Mono", "#000000");   // Mono — чужой логотип: только чёрный или белый
             Set("Card", "#80FFFFFF"); Set("FieldBg", "#B3FFFFFF");
             Set("Hover", "#14000000"); Set("Track", "#26000000");
         }
         else
         {
-            Set("Fg", "#FFFFFF"); Set("Fg2", "#BBFFFFFF"); Set("Fg3", "#80FFFFFF");
+            Set("Fg", "#FFFFFF"); Set("Fg2", "#BBFFFFFF"); Set("Fg3", "#80FFFFFF"); Set("Mono", "#FFFFFF");
             Set("Card", "#1AFFFFFF"); Set("FieldBg", "#26FFFFFF");
             Set("Hover", "#33FFFFFF"); Set("Track", "#33FFFFFF");
         }

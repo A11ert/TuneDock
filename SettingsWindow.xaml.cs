@@ -27,13 +27,15 @@ public partial class SettingsWindow : Window
         KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
         PreviewKeyDown += OnRecordKey;
         Deactivated += (_, _) => StopRecording();   // ушли в другое окно, не нажав сочетание — отмена
-        Closed += (_, _) => { StopRecording(); instance = null; Settings.Changed -= Sync; Updates.Found -= ShowUpdate; };
+        Closed += (_, _) => { StopRecording(); instance = null; Settings.Changed -= Sync; Updates.Found -= ShowUpdate; Spotify.Changed -= SpotifyChanged; connecting?.Cancel(); };
         Loaded += (_, _) =>
         {
             Connect(Root);
             Sync();
             Settings.Changed += Sync;   // настройку поменяли не здесь (например, перетащили виджет) — показываем новое
             Updates.Found += ShowUpdate;   // новая версия нашлась, пока окно открыто
+            SpotifyId.Text = Spotify.ClientId;
+            Spotify.Changed += SpotifyChanged;
         };
     }
 
@@ -85,6 +87,7 @@ public partial class SettingsWindow : Window
         syncing = false;
         ShowHotkey();   // и на смену языка
         ShowUpdate();
+        ShowSpotify();
     }
 
     // Своя версия; есть новее — кнопка «Скачать …»
@@ -107,6 +110,50 @@ public partial class SettingsWindow : Window
         var b = (Button)s;
         b.IsEnabled = false;
         b.Opacity = 0.4;
+    }
+
+    // --- Плейлисты Spotify ---
+    CancellationTokenSource? connecting;   // ждём вход в браузере
+    string spotifyError = "";              // почему не подключились (пока не попробуют снова)
+
+    void SpotifyChanged() => Dispatcher.BeginInvoke(ShowSpotify);
+
+    void ShowSpotify()
+    {
+        var on = Spotify.Connected;
+        SpotifyConnectButton.Content = Loc.T(connecting != null ? "Cancel" : on ? "SpotifyDisconnect" : "SpotifyConnect");
+        SpotifyNote.Text = connecting != null ? Loc.T("SpotifyWaiting") : spotifyError != "" ? spotifyError
+                         : on ? string.Format(Loc.T("SpotifyConnected"), Spotify.Name) : Loc.T(Spotify.Expired ? "SpotifyExpired" : "SpotifyListsHint");
+        SpotifyNote.SetResourceReference(ForegroundProperty, spotifyError != "" && connecting == null ? "Accent" : "Fg2");
+        SpotifyId.Visibility = SpotifyHelp.Visibility = on ? Visibility.Collapsed : Visibility.Visible;
+        SpotifyId.IsEnabled = connecting == null;
+    }
+
+    async void OnSpotifyConnect(object s, RoutedEventArgs e)
+    {
+        if (connecting != null) { connecting.Cancel(); return; }
+        spotifyError = "";
+        if (Spotify.Connected) { Spotify.Disconnect(); SpotifyId.Text = Spotify.ClientId; return; }
+        if (SpotifyId.Text.Trim() == "") { Spotify.ForgetExpired(); SpotifyId.Focus(); ShowSpotify(); return; }
+        var c = connecting = new();
+        ShowSpotify();
+        try
+        {
+            await Spotify.Connect(SpotifyId.Text, c.Token);
+            Settings.Set("SpotifyPlayer", true);   // песни Spotify играет встроенный Spotify — без него список был бы без толку
+        }
+        catch (OperationCanceledException) { spotifyError = c.IsCancellationRequested ? "" : Loc.T("SpotifyTimeout"); }
+        catch (Exception ex) { spotifyError = ex is System.Net.Sockets.SocketException ? Loc.T("SpotifyPortBusy") : Spotify.Why(ex); }
+        connecting = null;
+        if (instance != this) return;   // настройки закрыли, пока ждали
+        ShowSpotify();
+        Activate();   // из браузера — обратно сюда
+    }
+
+    void OnSpotifyHelp(object s, MouseButtonEventArgs e)
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://github.com/A11ert/TuneDock#spotify-playlists-in-my-music") { UseShellExecute = true }); }
+        catch { }
     }
 
     // --- Горячая клавиша ---

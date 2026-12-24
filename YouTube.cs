@@ -13,7 +13,7 @@ public class Track : INotifyPropertyChanged
 {
     public string Title { get; init; } = "";
     public string Artist { get; init; } = "";
-    public string VideoId { get; init; } = "";
+    public string VideoId { get; init; } = "";   // у песни Spotify — её id в Spotify
     public string? Thumb { get; init; }
 
     bool isNow;
@@ -79,7 +79,7 @@ static class YouTube
 
     // Подключаемся сначала по IPv4, потом по IPv6. Бывает, что IPv6 «есть, но не работает» (роутер, провайдер):
     // браузер в таком случае быстро переключается сам, а .NET ждал бы до таймаута — и плейлисты «грузились» бы вечно
-    static async ValueTask<Stream> Connect(SocketsHttpConnectionContext context, CancellationToken token)
+    internal static async ValueTask<Stream> Connect(SocketsHttpConnectionContext context, CancellationToken token)
     {
         var addresses = await System.Net.Dns.GetHostAddressesAsync(context.DnsEndPoint.Host, token);
         Exception? last = null;
