@@ -11,7 +11,7 @@
   <a href="https://github.com/A11ert/TuneDock/releases"><img src="https://img.shields.io/github/downloads/A11ert/TuneDock/total?label=downloads" alt="Downloads"></a>
 </p>
 
-<p align="center"><a href="#на-русском">Русский</a></p>
+<p align="center"><b>English</b> · <a href="docs/README.ru.md">Русский</a></p>
 
 <p align="center">
   <img src="docs/taskbar.png" width="423" alt="Taskbar widget">
@@ -89,6 +89,8 @@
 
 ### Spotify playlists in My music
 
+[По-русски](docs/README.ru.md#плейлисты-spotify-в-моей-музыке)
+
 Spotify gives playlists only to apps registered on its developer site, and the owner of such an app needs **Spotify Premium**. One app works for
 its owner and up to 5 more people; they can have free accounts.
 
@@ -159,14 +161,16 @@ The built-in Spotify has its own sign-in: the first time it opens so that you ca
 You need the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) on Windows.
 
 ```powershell
-dotnet run
+dotnet run --project src
 ```
 
 Single-file release build (the Releases contain this `TuneDock.exe`, zipped as `TuneDock.zip`):
 
 ```powershell
-dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o publish
+dotnet publish src -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=none -o publish
 ```
+
+All the code is in [`src`](src):
 
 | File | What it does |
 |---|---|
@@ -217,59 +221,3 @@ Spotify playlists use the Spotify Web API under the Client ID you enter; its own
 
 TuneDock is released under the [MIT License](LICENSE), © 2026 A11ert. The release build includes the Microsoft WebView2 SDK, NAudio
 and the .NET runtime; their licenses are in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
-
-## На русском
-
-TuneDock — мини-плеер для Windows 11 поверх всех окон. Показывает, что играет в любом плеере (Spotify, YouTube Music, браузер),
-прячется за край экрана или встраивается в панель задач и воспроизводит плейлисты YouTube Music или Spotify без вкладки браузера.
-
-**Установка:** скачайте `TuneDock.zip` со страницы [последнего релиза](https://github.com/A11ert/TuneDock/releases/latest),
-распакуйте и запустите `TuneDock.exe`. Если появится окно «Система Windows защитила ваш компьютер», нажмите «Подробнее» →
-«Выполнить в любом случае».
-
-**Плеер у мыши, хоть в игре:** Alt + Ё открывает прямо у мыши окно с текущей песней, кнопками, громкостью и плейлистами.
-В нём пробел — пауза, ← → — песни, ↑ ↓ — громкость; ещё раз Alt + Ё или Esc — закрыть, и фокус вернётся игре.
-Сочетание меняется или выключается в Settings → System; там же можно назначить боковую кнопку мыши.
-Колесо мыши над мини-плеером или виджетом меняет громкость музыки.
-
-**♥ у названия песни** (в мини-плеере и в окне у мыши) добавляет играющую песню в «Понравившуюся музыку» или убирает её.
-Сердечко видно, только когда играет встроенный YouTube Music и вы вошли в аккаунт.
-
-**YouTube Music или Spotify внутри программы.** Выберите сервис в Settings → Music (по умолчанию — YouTube Music): он играет в фоне внутри TuneDock,
-а в окне плейлистов — его плейлисты и поиск. Работает только один: при переключении другой закрывается, а вход в нём сохраняется.
-
-**Встроенный Spotify** — обычный сайт Spotify (open.spotify.com) в окне внутри TuneDock: приложение Spotify не нужно, подходит и бесплатный аккаунт.
-Откройте его кнопкой ↗ в окне плейлистов, войдите, включите музыку и закройте окно — музыка играет дальше. Пока он запущен, программе нужно
-ещё ~600 МБ памяти. Вход хранится в отдельном профиле
-`%AppData%\TuneDock\spotify-webview` (если входили через Google, Apple или Facebook — там и их cookie); Spotify видит, что вы слушаете,
-как на сайте. TuneDock не запускает скриптов на этой странице, не читает её содержимое и ничего на ней не нажимает: открывает сайт,
-читает заголовок страницы (песня • исполнитель), чтобы понять, какой плеер играет, и управляет музыкой через медиа-кнопки Windows
-(пауза, песни, перемотка — как медиа-клавиши клавиатуры); ползунок громкости музыки меняет громкость окна в микшере Windows.
-Выйти: Settings → Music → *Sign out of built-in Spotify* — закрывает встроенный Spotify (музыка останавливается) и стирает его профиль; чтобы завершить вход
-и на стороне Spotify — «Выйти везде» в настройках аккаунта Spotify. Это неофициально: Spotify — товарный знак Spotify AB, встроенный Spotify может перестать работать в любой момент.
-
-**Плейлисты Spotify в «Моей музыке»** (по желанию): когда выбран Spotify, там появляются ваши плейлисты и «Любимые треки». Нажмите на песню —
-через ~5 секунд она играет во встроенном Spotify, в том числе на бесплатном аккаунте; после неё Spotify ставит похожие. Кнопка «Играть всё» включает сам плейлист.
-Нужен Client ID: владелец **Premium** создаёт приложение на [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard)
-(Redirect URI — `http://127.0.0.1:43117/callback`, API — Web API), в **User Management** добавляет почту Spotify каждого, кто будет пользоваться (до 5 человек,
-им хватит бесплатного аккаунта), и копирует **Client ID** (не Client Secret). Вставьте его в Settings → Music → **Connect** и войдите в браузере в свой аккаунт.
-Вход хранится в `%AppData%\TuneDock\spotify.dat`, зашифрован Windows; пароль TuneDock не видит, плейлисты и песни на диск не пишет. Раз в полгода Spotify просит войти заново.
-Отключить: Settings → Music → **Disconnect**.
-
-**Текст песни** (по умолчанию выключен, включается в Settings → Mini player): панель над мини-плеером
-или виджетом с таким же фоном, как у плеера (размытая обложка), в ней четыре строчки песни — та, что поют, яркая, и текст едет вверх по ходу песни. Клики проходят сквозь панель;
-на паузе, в играх и пока открыты плейлисты она гаснет. Текст берётся с [LRCLIB](https://lrclib.net): туда уходят название, исполнитель (или канал)
-и длина того, что играет, — в любом плеере, видео в браузере тоже, и версия TuneDock (сайт видит ваш IP-адрес). Ищет, только пока играет,
-а не стоит на паузе. Найденное хранится в `%AppData%\TuneDock\lyrics`, и эту песню больше не спрашивает; ненайденную спросит снова
-через неделю. При выключении папка остаётся — удалите её, чтобы очистить. У песен без текста панели нет.
-
-**«Вы ещё слушаете?»:** чтобы YouTube Music не вставал на паузу, пока вы за компьютером, TuneDock сообщает встроенному плееру,
-когда вы последний раз трогали мышь или клавиатуру (в любой программе); YouTube Music передаёт это Google, пока играет музыка
-(в начале песни и в регулярных отчётах о воспроизведении). Если мышь и клавиатуру не трогали около 40 минут (с учётом длины
-следующей песни), он спросит, как обычно.
-
-**Новые версии:** через минуту после запуска и потом раз в день (если GitHub не ответил — через час) TuneDock спрашивает у `api.github.com` номер последнего релиза (в запросе — только версия TuneDock).
-Вышла новая — одно уведомление Windows, пункт в меню значка и ссылка в Settings → System. Сама программа ничего не скачивает
-и не устанавливает. Выключить: Settings → System → *Check for updates*.
-
-**Язык:** по умолчанию интерфейс английский. Щёлкните правой кнопкой по значку ноты в трее → Settings → System → Language → «Русский».
