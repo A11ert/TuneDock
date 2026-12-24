@@ -119,7 +119,7 @@
                     <RadioButton Style="{StaticResource NavItem}" GroupName="Nav" Tag="&#xE768;" Content="{DynamicResource L.NavMini}" Checked="OnNav" x:Name="NavMini"/>
                     <RadioButton Style="{StaticResource NavItem}" GroupName="Nav" Tag="&#xE75B;" Content="{DynamicResource L.NavBar}" Checked="OnNav" x:Name="NavBar"/>
                     <RadioButton Style="{StaticResource NavItem}" GroupName="Nav" Tag="&#xEA8F;" Content="{DynamicResource L.NavToast}" Checked="OnNav" x:Name="NavToast"/>
-                    <RadioButton Style="{StaticResource NavItem}" GroupName="Nav" Tag="&#xE7F6;" Content="{DynamicResource L.NavSpotify}" Checked="OnNav" x:Name="NavSpotify"/>
+                    <RadioButton Style="{StaticResource NavItem}" GroupName="Nav" Tag="&#xE8D6;" Content="{DynamicResource L.NavMusic}" Checked="OnNav" x:Name="NavMusic"/>
                     <RadioButton Style="{StaticResource NavItem}" GroupName="Nav" Tag="&#xE713;" Content="{DynamicResource L.NavSystem}" Checked="OnNav" x:Name="NavSystem"/>
                 </StackPanel>
             </DockPanel>
@@ -382,19 +382,26 @@
                         </Border>
                     </StackPanel>
 
-                    <!-- Встроенный Spotify: сайт open.spotify.com внутри программы, открывается кнопкой в «Моей музыке» -->
-                    <StackPanel x:Name="PageSpotify" Visibility="Collapsed">
-                        <TextBlock Text="{DynamicResource L.NavSpotify}" Style="{StaticResource PageTitle}"/>
+                    <!-- Музыка: какой сервис играет в программе; для Spotify — ещё вход и плейлисты -->
+                    <StackPanel x:Name="PageMusic" Visibility="Collapsed">
+                        <TextBlock Text="{DynamicResource L.NavMusic}" Style="{StaticResource PageTitle}"/>
+                        <!-- Один сервис за раз: второй закрывается (PlayerWindow.StopIfOff, SpotifyWindow.StopIfOff) -->
                         <Border Style="{StaticResource SettingCard}">
                             <DockPanel>
-                                <TextBlock Text="&#xE7F6;" Style="{StaticResource CardIcon}"/>
-                                <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" Tag="SpotifyPlayer" VerticalAlignment="Center"/>
+                                <TextBlock Text="&#xE8D6;" Style="{StaticResource CardIcon}"/>
+                                <Border Style="{StaticResource Pill}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton Style="{StaticResource Segment}" GroupName="Service" Tag="SpotifyPlayer:False" Content="YouTube Music"/>
+                                        <RadioButton Style="{StaticResource Segment}" GroupName="Service" Tag="SpotifyPlayer:True" Content="Spotify"/>
+                                    </StackPanel>
+                                </Border>
                                 <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
-                                    <TextBlock Text="{DynamicResource L.BuiltInSpotify}" TextWrapping="Wrap"/>
-                                    <TextBlock Text="{DynamicResource L.BuiltInSpotifyHint}" Foreground="{DynamicResource Fg2}" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                    <TextBlock Text="{DynamicResource L.MusicService}" TextWrapping="Wrap"/>
+                                    <TextBlock Text="{DynamicResource L.MusicServiceHint}" Foreground="{DynamicResource Fg2}" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0"/>
                                 </StackPanel>
                             </DockPanel>
                         </Border>
+                        <StackPanel x:Name="SpotifyCards">
                         <!-- Плейлисты Spotify в «Моей музыке»: Client ID с developer.spotify.com и вход в браузере -->
                         <Border Style="{StaticResource SettingCard}">
                             <DockPanel>
@@ -420,6 +427,7 @@
                                 <TextBlock Text="{DynamicResource L.SignOutSpotify}" Style="{StaticResource CardText}"/>
                             </DockPanel>
                         </Border>
+                        </StackPanel>
                     </StackPanel>
 
                     <!-- Система -->

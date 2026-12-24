@@ -7,7 +7,7 @@ using Microsoft.Web.WebView2.Core;
 namespace TuneDock;
 
 // Встроенный Spotify: обычный сайт open.spotify.com в своём WebView2, как встроенный YouTube Music (PlayerWindow).
-// Приложение Spotify и ключ API не нужны, работает и бесплатный аккаунт. Включается в настройках, по умолчанию выключен.
+// Приложение Spotify и ключ API не нужны, работает и бесплатный аккаунт. Запускается, только если в настройках выбран Spotify.
 // Страницу программа НЕ трогает: никаких скриптов, чтения страницы, кликов за человека — правила Spotify запрещают автоматизацию.
 // Только открываем адреса и берём то, что даёт сам WebView2 (заголовок страницы, cookie для выхода, память).
 // Название, обложку и кнопки Windows получает от самого сайта (у сессии источник msedgewebview2, как у YouTube Music).
@@ -16,7 +16,6 @@ public partial class SpotifyWindow : Window
 {
     static SpotifyWindow? instance;
     readonly Task ready;
-    string first;   // страница, с которой запускаемся (песня, на которую нажали); "" — её уже открыли
     bool dead;   // WebView2 не запустился, его процесс браузера закрылся или Spotify выключили (Stop) — это окно выбрасываем
 
     // Свой профиль, отдельно от YouTube Music: вход в Spotify запоминается между запусками
@@ -26,9 +25,8 @@ public partial class SpotifyWindow : Window
     static readonly HashSet<string> SignInHosts = new(StringComparer.OrdinalIgnoreCase)
         { "accounts.spotify.com", "challenge.spotify.com", "accounts.google.com", "appleid.apple.com", "www.facebook.com", "m.facebook.com" };
 
-    SpotifyWindow(string url)
+    SpotifyWindow()
     {
-        first = url;
         InitializeComponent();
         StateChanged += (_, _) => { if (!dead) Memory(Parked); };   // свёрнутое окно никто не видит — как за экраном
         Settings.Changed += StopIfOff;
@@ -67,10 +65,7 @@ public partial class SpotifyWindow : Window
             if (e.Kind == CoreWebView2ScriptDialogKind.Beforeunload) e.Accept();
         };
         core.DocumentTitleChanged += (_, _) => OnTitle(core.DocumentTitle);
-        // По звуку встроенные YouTube Music и Spotify не играют вместе (OnePlayer): заиграл Spotify — YouTube Music на паузу
-        OnePlayer.Reset(true);
-        try { core.IsDocumentPlayingAudioChanged += (_, _) => OnePlayer.Changed(true, core.IsDocumentPlayingAudio); } catch { }
-        core.Navigate(first);
+        core.Navigate("https://open.spotify.com/");
         Memory(Parked);
     }
 
@@ -84,7 +79,6 @@ public partial class SpotifyWindow : Window
     {
         var now = title.Contains(" • ") && !title.EndsWith("| Spotify");
         if (now == TitlePlaying && (!now || title == playing)) return;
-        if (TitlePlaying && !now) OnePlayer.SpotifyTitleOff();   // поставили на паузу (или переход между песнями)
         TitlePlaying = now;
         if (now) playing = title;
         // Windows могла сообщить новую песню (или «играет») раньше, чем сменился заголовок, — тогда Media не узнал бы в ней Spotify до следующего события
@@ -112,7 +106,7 @@ public partial class SpotifyWindow : Window
         catch { }   // старый WebView2 Runtime без этой настройки или браузер упал — просто не экономим
     }
 
-    static SpotifyWindow Get(string url = "https://open.spotify.com/")
+    static SpotifyWindow Get()
     {
         // прошлый запуск WebView2 не удался или браузер закрылся — пробуем заново
         if (instance != null && (instance.ready.IsFaulted || instance.dead))
@@ -121,12 +115,18 @@ public partial class SpotifyWindow : Window
             try { instance.Close(); } catch { }   // мёртвое окно могли уже закрыть — второй Close не нужен
             instance = null;
         }
-        return instance ??= new SpotifyWindow(url);
+        return instance ??= new SpotifyWindow();
     }
 
-    // Дождаться запуска WebView2 (если не запустился — тут будет ошибка). url — с какой страницы запуститься, если ещё не запущен:
-    // песня открывается сразу, без загрузки главной страницы перед ней
-    public static Task Ready(string? url = null) => (url == null ? Get() : Get(url)).ready;
+    // Дождаться запуска WebView2 (если не запустился — тут будет ошибка)
+    public static Task Ready() => Get().ready;
+
+    // Заранее запустить (когда открыли «Мою музыку»), чтобы первая песня включалась без ожидания
+    public static void Warm()
+    {
+        try { Get(); }
+        catch { }   // WebView2 не запустился — запустим при клике
+    }
 
     // не запустился, закрылся или выключен — встроенного Spotify нет. Читаем поле один раз: Stop обнуляет его из UI-потока
     public static bool IsRunning => instance is { } s && !s.ready.IsFaulted && !s.dead;
@@ -159,7 +159,7 @@ public partial class SpotifyWindow : Window
         Stop();
     }
 
-    // Встроенный Spotify выключили в настройках — закрываем по-настоящему
+    // В настройках выбрали YouTube Music — закрываем по-настоящему
     void StopIfOff()
     {
         if (!Settings.Current.SpotifyPlayer && instance == this) Stop();
@@ -172,7 +172,6 @@ public partial class SpotifyWindow : Window
         if (s == null) return;
         instance = null;
         playing = null; TitlePlaying = false;
-        OnePlayer.Reset(true);   // замолчал насовсем — следующий запуск начнёт с чистого листа
         s.dead = true;   // OnClosing больше не прячет окно
         try { s.Web.Dispose(); } catch { }   // освобождаем WebView2 сразу, а не при выходе из программы: процесс браузера закроется, музыка смолкнет
         try { s.Close(); } catch { }
@@ -186,8 +185,7 @@ public partial class SpotifyWindow : Window
         await s.ready;
         var core = s.Web.CoreWebView2;
         var signedIn = (await core.CookieManager.GetCookiesAsync("https://open.spotify.com")).Any(c => c.Name == "sp_dc");   // есть у всех, кто вошёл
-        if (s.first != url) core.Navigate(url);   // с неё и запустились — уже открыта
-        s.first = "";
+        core.Navigate(url);
         return signedIn;
     }
 

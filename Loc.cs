@@ -150,11 +150,17 @@ static class Loc
         ["Like"] = ("Like", "Нравится"),
         ["Unlike"] = ("Remove from Liked music", "Убрать из понравившихся"),
 
+        // Какой сервис играет в программе
+        ["NavMusic"] = ("Music", "Музыка"),
+        ["MusicService"] = ("Music service", "Музыкальный сервис"),
+        ["MusicServiceHint"] = ("It plays inside TuneDock; My music shows its playlists and search. Switching closes the other one, its sign-in is kept.",
+                                "Играет внутри TuneDock; в «Моей музыке» — его плейлисты и поиск. При переключении другой закрывается, вход в нём сохраняется."),
+        ["ChooseSpotifyHint"] = ("Listen on Spotify? Choose it in Settings → Music.", "Слушаете Spotify? Выберите его: Настройки → Музыка."),
+
         // Встроенный Spotify
-        ["NavSpotify"] = ("Spotify", "Spotify"),
-        ["BuiltInSpotify"] = ("Built-in Spotify", "Встроенный Spotify"),
-        ["BuiltInSpotifyHint"] = ("Spotify's website inside TuneDock — no Spotify app needed. Open it from My music. Takes about 600 MB of memory while it runs. Unofficial.",
-                                  "Сайт Spotify внутри TuneDock — приложение Spotify не нужно. Открывается из «Моей музыки». Пока работает, занимает ~600 МБ памяти. Неофициально."),
+        ["SearchSpotify"] = ("Search Spotify…", "Найти в Spotify…"),
+        ["SignInSpotifyHint"] = ("Open Spotify (↗) and sign in, then close its window", "Откройте Spotify (↗), войдите и закройте его окно"),
+        ["SpotifyNotConnected"] = ("Connect your playlists in Settings", "Подключите свои плейлисты в настройках"),
         ["OpenSpotify"] = ("Open Spotify", "Открыть Spotify"),
         ["SignOutSpotify"] = ("Sign out of built-in Spotify", "Выйти из встроенного Spotify"),
         ["SignOut"] = ("Sign out", "Выйти"),

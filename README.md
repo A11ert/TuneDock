@@ -26,18 +26,14 @@
 - **Taskbar widget** — drag the player onto the taskbar and it turns into a compact widget inside it. It keeps clear of the taskbar icons
   and can sit on the left, in the center, by the clock, or where you drop it. Drag it up to get the regular player back.
   Needs a taskbar at the bottom of the main screen that is not set to auto-hide.
-- **YouTube Music built in** — sign in once inside the app; your playlists and Liked Music appear in the library window
-  and play in the background. Search results open in the built-in YouTube Music window.
-  The **♥** next to the song title (in the mini player and in the player at the mouse) adds the playing song to Liked Music
-  or removes it; it appears only while the built-in YouTube Music plays and you are signed in.
-- **Spotify built in** (optional, off by default) — the regular Spotify website (open.spotify.com) in a window inside TuneDock:
-  no Spotify app needed, and a free Spotify account works. Turn it on in Settings → Spotify, then open it with the headphones button
-  in the library window, sign in, start some music and close the window — the music keeps playing in the background and shows up
-  in the mini player like any other player. The built-in Spotify and the built-in YouTube Music never play at the same time: start
-  one and the other pauses (other apps are left alone). While it runs it takes about 600 MB
-  more memory; turning the option off closes it. Unofficial.
-- **Spotify playlists in the library** (optional) — your Spotify playlists and Liked Songs under the YouTube Music ones. Click a song and it
-  plays in the built-in Spotify, on a free account too. Needs a Client ID, see [below](#spotify-playlists-in-my-music).
+- **YouTube Music or Spotify built in** — choose one in Settings → Music. It plays in the background inside TuneDock, and the library window
+  shows its playlists and search. Only one works at a time: when you switch, the other one closes, but its sign-in is kept.
+  - **YouTube Music** (the default) — sign in once inside the app; your playlists and Liked Music appear in the library.
+    The **♥** next to the song title (in the mini player and in the player at the mouse) adds the playing song to Liked Music
+    or removes it; it appears only while the built-in YouTube Music plays and you are signed in.
+  - **Spotify** — the regular Spotify website (open.spotify.com) in a window inside TuneDock: no Spotify app needed, and a free account works.
+    It takes about 600 MB of memory while it runs. Your Spotify playlists and Liked Songs can appear in the library too, on a free account as well;
+    that needs a Client ID, see [below](#spotify-playlists-in-my-music). Unofficial.
 - **Two volume sliders** in the library window: the Windows volume, and the volume of the app that plays the music
   (the same slider as in the Windows volume mixer) — turn the music down without touching your game or call.
   If the music plays in a browser, this slider changes the whole browser, all tabs included.
@@ -88,8 +84,8 @@
   **Alt + ~** opens the same window at the mouse, with playback buttons — handy in games.
 - **Right-click the tray icon** for *Show / hide mini player*, *Settings* and *Exit*. The gear in the library also opens Settings.
 - **YouTube Music:** in the library, click the **person icon**, sign in, and close the sign-in window. Your playlists appear in the library.
-- **Spotify:** turn on Settings → Spotify → *Built-in Spotify*, then click the **headphones icon** in the library. Sign in, pick music
-  and close the window; the music keeps playing.
+- **Spotify:** choose it in Settings → Music, then click the **↗ icon** in the library. Sign in, pick music and close the window;
+  the music keeps playing. Search in the library opens the results in the same window.
 
 ### Spotify playlists in My music
 
@@ -99,7 +95,7 @@ its owner and up to 5 more people; they can have free accounts.
 1. The Premium owner opens [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard) → **Create app**, any name and description.
 2. **Redirect URI:** `http://127.0.0.1:43117/callback`. If asked which API you plan to use: **Web API**. Save.
 3. For other people: **User Management** → add each one with the exact email of their Spotify account.
-4. Copy the **Client ID** (not the client secret) into TuneDock: Settings → Spotify → *Spotify playlists in My music* → **Connect**, and sign in
+4. Copy the **Client ID** (not the client secret) into TuneDock: Settings → Music → *Spotify playlists in My music* → **Connect**, and sign in
    with your own Spotify account in the browser. Do not post the Client ID publicly.
 
 What to expect: a click on a song starts it in the built-in Spotify in about 5 seconds; after it Spotify plays similar songs. **Play all** plays
@@ -135,23 +131,23 @@ The built-in Spotify has its own sign-in: the first time it opens so that you ca
   when you last used the mouse or keyboard (anywhere in Windows). YouTube Music sends this to Google while music plays
   (when a song starts and in its regular playback reports), as it does for activity on its own page.
   When there has been no mouse or keyboard input for about 40 minutes (counting the length of the next song), it asks as usual.
-- The built-in Spotify (off by default) is the regular `open.spotify.com` website running in WebView2, with its own profile
+- The built-in Spotify (it runs only if you choose Spotify in Settings → Music) is the regular `open.spotify.com` website running in WebView2, with its own profile
   `%AppData%\TuneDock\spotify-webview` that holds your Spotify sign-in cookies (and, if you sign in with Google, Apple or Facebook,
   that account's cookies too). Like any browser tab, it connects to Spotify's servers, and Spotify sees what you play, the same as
   on the website. TuneDock does not run scripts on that page, read its content or click anything in it: it opens the site, reads
   the page title (song • artist) to tell which player is playing, and sends play / pause / next / previous / seek through
   Windows media controls, like the keyboard media keys; the music volume slider changes its volume in the Windows volume mixer.
   "Leave site?" prompts are answered automatically, and the site's other pop-up dialogs are not shown.
-  Turning the option off closes the Spotify window and keeps the profile; delete the `spotify-webview` folder to remove it.
+  Switching to YouTube Music closes it and keeps the profile (switching to Spotify does the same to YouTube Music and its `webview` profile).
 - Spotify playlists in the library (only if you connect them): you sign in on `accounts.spotify.com` in your default browser; TuneDock never sees
   your password and waits for the answer on `127.0.0.1` (this computer only). Then it asks `api.spotify.com` for your name, playlists, Liked Songs
   and their songs when you open the library or a playlist (read-only), and loads covers from Spotify's image servers. The sign-in and the Client ID
   are kept in `%AppData%\TuneDock\spotify.dat`, encrypted by Windows for your account; playlists and songs are kept in memory only.
-  A click on a song or *Play all* opens its page in the built-in Spotify (or in your default browser if the built-in Spotify is off).
-- **Sign out:** right-click the tray icon → *Sign out of YouTube Music* (the item appears only while you are signed in).
+  A click on a song or *Play all* opens its page in the built-in Spotify.
+- **Sign out:** right-click the tray icon → *Sign out of YouTube Music* (the item appears only while YouTube Music is chosen and you are signed in).
   This removes the sign-in cookies and cached playlists from TuneDock; to also end the session on Google's side,
   remove it in your Google Account → Security → Your devices.
-  For Spotify: Settings → Spotify → *Sign out of built-in Spotify* closes the built-in Spotify (the music stops) and deletes its `spotify-webview`
+  For Spotify (while it is chosen): Settings → Music → *Sign out of built-in Spotify* closes the built-in Spotify (the music stops) and deletes its `spotify-webview`
   profile; to also end the session on Spotify's side, use *Sign out everywhere* in your Spotify account settings.
   *Disconnect* there removes the sign-in used for the playlists; to revoke it on Spotify's side too, remove the app at
   [spotify.com/account/apps](https://www.spotify.com/account/apps/).
@@ -178,7 +174,7 @@ dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=
 | `BarWindow.xaml(.cs)` | the taskbar widget |
 | `LibraryWindow.xaml(.cs)` | volume sliders, search, playlists and songs |
 | `PlayerWindow.xaml(.cs)` | the hidden built-in YouTube Music (WebView2) |
-| `SpotifyWindow.xaml(.cs)` | the optional built-in Spotify: the Spotify website in WebView2, kept off-screen like the YouTube Music one |
+| `SpotifyWindow.xaml(.cs)` | the same for Spotify: its website in WebView2, if Spotify is chosen in the settings |
 | `Media.cs` | what is playing in Windows (any player) |
 | `YouTube.cs` | playlists and songs from YouTube Music |
 | `Spotify.cs` | playlists and songs from Spotify (Web API): sign-in, requests |
@@ -225,7 +221,7 @@ and the .NET runtime; their licenses are in [THIRD-PARTY-NOTICES.txt](THIRD-PART
 ## На русском
 
 TuneDock — мини-плеер для Windows 11 поверх всех окон. Показывает, что играет в любом плеере (Spotify, YouTube Music, браузер),
-прячется за край экрана или встраивается в панель задач и воспроизводит плейлисты YouTube Music без вкладки браузера.
+прячется за край экрана или встраивается в панель задач и воспроизводит плейлисты YouTube Music или Spotify без вкладки браузера.
 
 **Установка:** скачайте `TuneDock.zip` со страницы [последнего релиза](https://github.com/A11ert/TuneDock/releases/latest),
 распакуйте и запустите `TuneDock.exe`. Если появится окно «Система Windows защитила ваш компьютер», нажмите «Подробнее» →
@@ -239,26 +235,26 @@ TuneDock — мини-плеер для Windows 11 поверх всех око�
 **♥ у названия песни** (в мини-плеере и в окне у мыши) добавляет играющую песню в «Понравившуюся музыку» или убирает её.
 Сердечко видно, только когда играет встроенный YouTube Music и вы вошли в аккаунт.
 
-**Встроенный Spotify** (по умолчанию выключен): обычный сайт Spotify (open.spotify.com) в окне внутри TuneDock — приложение Spotify
-не нужно, подходит и бесплатный аккаунт. Включите Settings → Spotify → *Built-in Spotify*, откройте его кнопкой с наушниками в окне плейлистов,
-войдите, включите музыку и закройте окно — музыка играет дальше и видна в мини-плеере, как музыка из любого другого плеера.
-Встроенные Spotify и YouTube Music не играют одновременно: включили один — второй встаёт на паузу (другие программы не трогаются).
-Пока он запущен, программе нужно ещё ~600 МБ памяти; выключили — окно Spotify
-закрывается, а профиль остаётся (удалите папку `spotify-webview`, чтобы убрать вход). Вход хранится в отдельном профиле
+**YouTube Music или Spotify внутри программы.** Выберите сервис в Settings → Music (по умолчанию — YouTube Music): он играет в фоне внутри TuneDock,
+а в окне плейлистов — его плейлисты и поиск. Работает только один: при переключении другой закрывается, а вход в нём сохраняется.
+
+**Встроенный Spotify** — обычный сайт Spotify (open.spotify.com) в окне внутри TuneDock: приложение Spotify не нужно, подходит и бесплатный аккаунт.
+Откройте его кнопкой ↗ в окне плейлистов, войдите, включите музыку и закройте окно — музыка играет дальше. Пока он запущен, программе нужно
+ещё ~600 МБ памяти. Вход хранится в отдельном профиле
 `%AppData%\TuneDock\spotify-webview` (если входили через Google, Apple или Facebook — там и их cookie); Spotify видит, что вы слушаете,
 как на сайте. TuneDock не запускает скриптов на этой странице, не читает её содержимое и ничего на ней не нажимает: открывает сайт,
 читает заголовок страницы (песня • исполнитель), чтобы понять, какой плеер играет, и управляет музыкой через медиа-кнопки Windows
 (пауза, песни, перемотка — как медиа-клавиши клавиатуры); ползунок громкости музыки меняет громкость окна в микшере Windows.
-Выйти: Settings → Spotify → *Sign out of built-in Spotify* — закрывает встроенный Spotify (музыка останавливается) и стирает его профиль; чтобы завершить вход
+Выйти: Settings → Music → *Sign out of built-in Spotify* — закрывает встроенный Spotify (музыка останавливается) и стирает его профиль; чтобы завершить вход
 и на стороне Spotify — «Выйти везде» в настройках аккаунта Spotify. Это неофициально: Spotify — товарный знак Spotify AB, встроенный Spotify может перестать работать в любой момент.
 
-**Плейлисты Spotify в «Моей музыке»** (по желанию): под плейлистами YouTube Music появляются ваши плейлисты и «Любимые треки» Spotify. Нажмите на песню —
+**Плейлисты Spotify в «Моей музыке»** (по желанию): когда выбран Spotify, там появляются ваши плейлисты и «Любимые треки». Нажмите на песню —
 через ~5 секунд она играет во встроенном Spotify, в том числе на бесплатном аккаунте; после неё Spotify ставит похожие. Кнопка «Играть всё» включает сам плейлист.
 Нужен Client ID: владелец **Premium** создаёт приложение на [developer.spotify.com/dashboard](https://developer.spotify.com/dashboard)
 (Redirect URI — `http://127.0.0.1:43117/callback`, API — Web API), в **User Management** добавляет почту Spotify каждого, кто будет пользоваться (до 5 человек,
-им хватит бесплатного аккаунта), и копирует **Client ID** (не Client Secret). Вставьте его в Settings → Spotify → **Connect** и войдите в браузере в свой аккаунт.
+им хватит бесплатного аккаунта), и копирует **Client ID** (не Client Secret). Вставьте его в Settings → Music → **Connect** и войдите в браузере в свой аккаунт.
 Вход хранится в `%AppData%\TuneDock\spotify.dat`, зашифрован Windows; пароль TuneDock не видит, плейлисты и песни на диск не пишет. Раз в полгода Spotify просит войти заново.
-Отключить: Settings → Spotify → **Disconnect**.
+Отключить: Settings → Music → **Disconnect**.
 
 **Текст песни** (по умолчанию выключен, включается в Settings → Mini player): панель над мини-плеером
 или виджетом с таким же фоном, как у плеера (размытая обложка), в ней четыре строчки песни — та, что поют, яркая, и текст едет вверх по ходу песни. Клики проходят сквозь панель;

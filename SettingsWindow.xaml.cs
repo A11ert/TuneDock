@@ -9,10 +9,12 @@ public partial class SettingsWindow : Window
 {
     static SettingsWindow? instance;
 
-    public static void Open()
+    // music — сразу на странице «Музыка» (подключить Spotify)
+    public static void Open(bool music = false)
     {
         instance ??= new SettingsWindow();
         instance.Show();
+        if (music) instance.NavMusic.IsChecked = true;
         instance.Activate();
     }
 
@@ -120,6 +122,7 @@ public partial class SettingsWindow : Window
 
     void ShowSpotify()
     {
+        SpotifyCards.Visibility = Settings.Current.SpotifyPlayer ? Visibility.Visible : Visibility.Collapsed;   // выбран YouTube Music — они ни к чему
         var on = Spotify.Connected;
         SpotifyConnectButton.Content = Loc.T(connecting != null ? "Cancel" : on ? "SpotifyDisconnect" : "SpotifyConnect");
         SpotifyNote.Text = connecting != null ? Loc.T("SpotifyWaiting") : spotifyError != "" ? spotifyError
@@ -140,7 +143,6 @@ public partial class SettingsWindow : Window
         try
         {
             await Spotify.Connect(SpotifyId.Text, c.Token);
-            Settings.Set("SpotifyPlayer", true);   // песни Spotify играет встроенный Spotify — без него список был бы без толку
         }
         catch (OperationCanceledException) { spotifyError = c.IsCancellationRequested ? "" : Loc.T("SpotifyTimeout"); }
         catch (Exception ex) { spotifyError = ex is System.Net.Sockets.SocketException ? Loc.T("SpotifyPortBusy") : Spotify.Why(ex); }
@@ -214,8 +216,8 @@ public partial class SettingsWindow : Window
     {
         if (PageLook == null) return;   // ещё строится окно
         var page = s == NavMini ? PageMini : s == NavBar ? PageBar : s == NavToast ? PageToast
-                 : s == NavSpotify ? PageSpotify : s == NavSystem ? PageSystem : PageLook;
-        foreach (var p in new[] { PageLook, PageMini, PageBar, PageToast, PageSpotify, PageSystem })
+                 : s == NavMusic ? PageMusic : s == NavSystem ? PageSystem : PageLook;
+        foreach (var p in new[] { PageLook, PageMini, PageBar, PageToast, PageMusic, PageSystem })
             p.Visibility = p == page ? Visibility.Visible : Visibility.Collapsed;
         Anim.Appear(page, 12, 240);
     }

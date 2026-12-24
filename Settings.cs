@@ -46,7 +46,8 @@ public class AppSettings
     public bool CheckUpdates { get; set; } = true;   // раз в день спрашивать у GitHub, нет ли новой версии
     public string UpdateNotified { get; set; } = ""; // о какой версии уже было уведомление (каждая — один раз)
 
-    // Встроенный Spotify (сайт open.spotify.com в WebView2): неофициально и +~600 МБ памяти, пока открыт, — поэтому по умолчанию выключен
+    // Какой сервис играет в программе и показан в «Моей музыке»: false — YouTube Music, true — Spotify (сайт open.spotify.com в WebView2,
+    // неофициально, ~600 МБ памяти). Работает только один: второй закрывается, его вход сохраняется
     public bool SpotifyPlayer { get; set; }
 }
 

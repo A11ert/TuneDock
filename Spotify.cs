@@ -256,10 +256,10 @@ static class Spotify
 
     static string? Str(JsonElement e, string name) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
 
-    // «Любимые треки» и все плейлисты: свои, общие и те, на которые подписаны. Чаще раза в минуту не спрашиваем
+    // «Любимые треки» и все плейлисты: свои, общие и те, на которые подписаны. Чаще раза в 5 секунд не спрашиваем
     public static async Task<List<Playlist>> Playlists()
     {
-        if (lists is { } l && Clock.Now - l.Item1 < TimeSpan.FromMinutes(1)) return l.Item2;
+        if (lists is { } l && Clock.Now - l.Item1 < TimeSpan.FromSeconds(5)) return l.Item2;   // удалили плейлист в Spotify — открыли окно снова, и его уже нет
         var gen = generation;
         var all = new List<Playlist> { new(Loc.T("LikedSongs"), "https://open.spotify.com/collection/tracks", Liked) };
         for (var next = "/me/playlists?limit=50"; next != null;)
