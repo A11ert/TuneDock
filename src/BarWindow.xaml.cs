@@ -31,11 +31,8 @@ public partial class BarWindow : Window
         SourceInitialized += (_, _) => Glass.NoActivate(this);   // клик не отбирает фокус
         volumeHint = new VolumeHint(ArtistText);
         MouseWheel += (_, e) => volumeHint.Wheel(e);   // колесо над виджетом — громкость
-        // Скруглённые углы по текущему размеру (виджет становится уже, если на панели мало места)
-        SizeChanged += (_, _) =>
-        {
-            Root.Clip = new RectangleGeometry(new System.Windows.Rect(0, 0, ActualWidth, ActualHeight), 6, 6);
-        };
+        // Скруглённые углы фона по его размеру (виджет становится уже, если на панели мало места)
+        Back.SizeChanged += (_, e) => Back.Clip = new RectangleGeometry(new System.Windows.Rect(e.NewSize), 6, 6);
         // содержимое стало уже/шире — бегущую строку пересчитываем под новое место
         Body.SizeChanged += (_, e) => { if (e.WidthChanged) Anim.Marquee(TitleText, TitleBox); };
         IsVisibleChanged += (_, _) =>
@@ -104,18 +101,19 @@ public partial class BarWindow : Window
 
     // Мягкие края: фон (обложка, подсветка под мышью) шире содержимого и плавно сходит на нет
     const double Glow = 36, Inside = 22;   // насколько фон выходит за содержимое и насколько таяние заходит на него
-    double padL, padR;                     // сколько вышло слева и справа: рядом значки — меньше, на них фон не залезает
+    double padL, padR;                     // сколько места для этого слева и справа: рядом значки — меньше, на них фон не залезает
     static bool Soft => Settings.Current.TaskbarEdges == 0;
 
     // Где само содержимое, без растаявших краёв
     public double BodyLeft => Left + padL;
     public double BodyWidth => Math.Max(0, ActualWidth - padL - padR);
 
-    // Ставим содержимое в left..left+width; фону можно занять место от from до to
+    // Ставим содержимое в left..left+width; фону можно занять место от from до to.
+    // Края чёткие — окно то же самое, просто по бокам пусто: иначе при переключении «Мягкие/Чёткие» виджет дёргался
     void Put(double left, double width, double from, double to)
     {
-        padL = Soft ? Math.Clamp(left - from, 0, Glow) : 0;
-        padR = Soft ? Math.Clamp(to - left - width, 0, Glow) : 0;
+        padL = Math.Clamp(left - from, 0, Glow);
+        padR = Math.Clamp(to - left - width, 0, Glow);
         Body.Margin = new Thickness(padL, 0, padR, 0);
         Width = padL + width + padR;
         Left = left - padL;
@@ -130,6 +128,7 @@ public partial class BarWindow : Window
         var now = (Soft, card, padL, padR, Width, shownLight);
         if (now == painted) return;
         painted = now;
+        Back.Margin = Soft ? default : Body.Margin;   // чёткие края — фон ровно по содержимому
         ArtBox.OpacityMask = Soft ? Fade(Colors.Black) : null;
         HoverBg.Background = Fade(((SolidColorBrush)Resources["Hover"]).Color);
         // Светлая линия — верхний край карточки. Без карточки она висела бы второй линией под краем самой панели задач
@@ -237,8 +236,9 @@ public partial class BarWindow : Window
                  : pos == 2 ? fit.Last()
                  : fit.OrderBy(z => Distance(z, want, Math.Min(FullWidth, z.End - z.Start))).First();
 
-        // Мягким краям нужно место: если его хватает, содержимое отступает от соседей подальше (сужаться ради этого не будет)
-        var room = Soft ? Math.Clamp((zone.End - zone.Start - FullWidth) / 2, 0, Glow - Gap) : 0;
+        // Мягким краям нужно место: если его хватает, содержимое отступает от соседей подальше (сужаться ради этого не будет).
+        // С чёткими краями отступ тот же — виджет не прыгает, когда края переключают
+        var room = Math.Clamp((zone.End - zone.Start - FullWidth) / 2, 0, Glow - Gap);
         var (start, end) = (zone.Start + room, zone.End - room);
         var width = Math.Clamp(end - start, Math.Min(MinWidth_, end - start), FullWidth);
         // При 125–175% края дробные: End-(End-Start) бывает на 1e-14 меньше Start, и Math.Clamp падал —

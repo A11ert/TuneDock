@@ -12,19 +12,21 @@
 
         <!-- Размытая обложка вместо фона. Размытие считаем один раз на обложку, а не на каждом кадре бегущей строки -->
         <!-- Кисти этих трёх слоёв (с мягкими или чёткими краями) ставит PaintEdges. Маска — внутри кэша: считается один раз -->
-        <Grid CacheMode="BitmapCache">
-            <Grid x:Name="ArtBox">
-                <Image x:Name="BgArt" Stretch="UniformToFill" Opacity="0.4">
-                    <Image.Effect>
-                        <BlurEffect Radius="40"/>
-                    </Image.Effect>
-                </Image>
+        <Grid x:Name="Back">
+            <Grid CacheMode="BitmapCache">
+                <Grid x:Name="ArtBox">
+                    <Image x:Name="BgArt" Stretch="UniformToFill" Opacity="0.4">
+                        <Image.Effect>
+                            <BlurEffect Radius="40"/>
+                        </Image.Effect>
+                    </Image>
+                </Grid>
             </Grid>
+            <Border x:Name="HoverBg" CornerRadius="6" Opacity="0"/>
+            <Border x:Name="TopLine" BorderThickness="0,1.25,0,0" CornerRadius="6"/>
         </Grid>
-        <Border x:Name="HoverBg" CornerRadius="6" Opacity="0"/>
-        <Border x:Name="TopLine" BorderThickness="0,1.25,0,0" CornerRadius="6"/>
 
-        <!-- Само содержимое. С мягкими краями фон шире него — отступы ставит Put -->
+        <!-- Само содержимое. Окно шире него — отступы ставит Put -->
         <Grid x:Name="Body" Background="#01000000">
         <Grid Margin="4,0,2,0">
             <Grid.ColumnDefinitions>
