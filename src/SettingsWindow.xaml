@@ -186,11 +186,16 @@
                             <DockPanel>
                                 <TextBlock Text="&#xE790;" Style="{StaticResource CardIcon}"/>
                                 <StackPanel>
-                                    <TextBlock Text="{DynamicResource L.Accent}" Margin="0,0,0,10"/>
-                                    <WrapPanel>
-                                        <Border Style="{StaticResource Pill}" Margin="0,0,10,0">
-                                            <RadioButton Style="{StaticResource Segment}" GroupName="Accent" Tag="Accent:" Content="{DynamicResource L.LikeWindows}"/>
+                                    <DockPanel Margin="0,0,0,10">
+                                        <Border Style="{StaticResource Pill}">
+                                            <StackPanel Orientation="Horizontal">
+                                                <RadioButton Style="{StaticResource Segment}" GroupName="Accent" Tag="Accent:" Content="{DynamicResource L.LikeWindows}"/>
+                                                <RadioButton Style="{StaticResource Segment}" GroupName="Accent" Tag="Accent:cover" Content="{DynamicResource L.AccentCover}"/>
+                                            </StackPanel>
                                         </Border>
+                                        <TextBlock Text="{DynamicResource L.Accent}" Style="{StaticResource CardText}"/>
+                                    </DockPanel>
+                                    <WrapPanel Margin="-4,0,0,0">
                                         <RadioButton Style="{StaticResource Swatch}" GroupName="Accent" Tag="Accent:#4CC2FF" Background="#4CC2FF"/>
                                         <RadioButton Style="{StaticResource Swatch}" GroupName="Accent" Tag="Accent:#9A7DFF" Background="#9A7DFF"/>
                                         <RadioButton Style="{StaticResource Swatch}" GroupName="Accent" Tag="Accent:#FF7AB6" Background="#FF7AB6"/>
@@ -332,9 +337,28 @@
                         </Border>
                         <Border Style="{StaticResource SettingCard}">
                             <DockPanel>
+                                <TextBlock Text="&#xE916;" Style="{StaticResource CardIcon}"/>
+                                <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" Tag="TaskbarProgress" VerticalAlignment="Center"/>
+                                <TextBlock Text="{DynamicResource L.WidgetProgress}" Style="{StaticResource CardText}"/>
+                            </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource SettingCard}">
+                            <DockPanel>
                                 <TextBlock Text="&#xEB9F;" Style="{StaticResource CardIcon}"/>
                                 <CheckBox DockPanel.Dock="Right" Style="{StaticResource Switch}" Tag="TaskbarBlur" VerticalAlignment="Center"/>
                                 <TextBlock Text="{DynamicResource L.WidgetBlur}" Style="{StaticResource CardText}"/>
+                            </DockPanel>
+                        </Border>
+                        <Border Style="{StaticResource SettingCard}">
+                            <DockPanel>
+                                <TextBlock Text="&#xE76F;" Style="{StaticResource CardIcon}"/>
+                                <Border Style="{StaticResource Pill}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton Style="{StaticResource Segment}" GroupName="TaskbarEdges" Tag="TaskbarEdges:0" Content="{DynamicResource L.EdgesSoft}"/>
+                                        <RadioButton Style="{StaticResource Segment}" GroupName="TaskbarEdges" Tag="TaskbarEdges:1" Content="{DynamicResource L.EdgesSharp}"/>
+                                    </StackPanel>
+                                </Border>
+                                <TextBlock Text="{DynamicResource L.WidgetEdges}" Style="{StaticResource CardText}"/>
                             </DockPanel>
                         </Border>
                     </StackPanel>

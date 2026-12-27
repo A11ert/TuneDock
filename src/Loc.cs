@@ -60,6 +60,12 @@ static class Loc
         ["TraySignOut"] = ("Sign out of YouTube Music", "Выйти из YouTube Music"),
         ["TrayExit"] = ("Exit", "Выход"),
 
+        // Меню правой кнопкой по виджету или мини-плееру
+        ["WhichPlayer"] = ("Player to control", "Каким плеером управлять"),
+        ["PlayerAuto"] = ("Automatic", "Автоматически"),
+        ["PlayerAutoHint"] = ("The one that is playing", "Тем, который играет"),
+        ["PlayerClosed"] = ("Closed", "Закрыт"),
+
         // Настройки
         ["SettingsTitle"] = ("TuneDock settings", "Настройки TuneDock"),
         ["NavLook"] = ("Appearance", "Внешний вид"),
@@ -80,6 +86,7 @@ static class Loc
         ["Square"] = ("Square", "Прямые"),
         ["Corners"] = ("Window corners", "Углы окон"),
         ["Accent"] = ("Accent color", "Цвет акцента"),
+        ["AccentCover"] = ("From the cover", "Из обложки"),
         ["Off"] = ("Off", "Выкл"),
         ["Fast"] = ("Fast", "Быстро"),
         ["Normal"] = ("Normal", "Обычно"),
@@ -114,6 +121,10 @@ static class Loc
         ["WidgetPos"] = ("Widget position", "Где стоит виджет"),
         ["WidgetButtons"] = ("Previous / play / next buttons", "Кнопки назад / играть / вперёд"),
         ["WidgetBlur"] = ("Blurred cover as background", "Размытая обложка как фон"),
+        ["WidgetEdges"] = ("Widget edges", "Края виджета"),
+        ["EdgesSoft"] = ("Soft", "Мягкие"),
+        ["EdgesSharp"] = ("Sharp", "Чёткие"),
+        ["WidgetProgress"] = ("Song progress line", "Полоска песни внизу"),
         ["ShowToast"] = ("Show a notification when the track changes", "Показывать уведомление о смене трека"),
         ["WhereShow"] = ("Position", "Где показывать"),
         ["TopLeft"] = ("Top left", "Сверху слева"),

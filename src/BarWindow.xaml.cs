@@ -32,11 +32,12 @@ public partial class BarWindow : Window
         volumeHint = new VolumeHint(ArtistText);
         MouseWheel += (_, e) => volumeHint.Wheel(e);   // колесо над виджетом — громкость
         // Скруглённые углы по текущему размеру (виджет становится уже, если на панели мало места)
-        SizeChanged += (_, e) =>
+        SizeChanged += (_, _) =>
         {
             Root.Clip = new RectangleGeometry(new System.Windows.Rect(0, 0, ActualWidth, ActualHeight), 6, 6);
-            if (e.WidthChanged) Anim.Marquee(TitleText, TitleBox);   // виджет стал уже/шире — бегущую строку пересчитываем под новое место
         };
+        // содержимое стало уже/шире — бегущую строку пересчитываем под новое место
+        Body.SizeChanged += (_, e) => { if (e.WidthChanged) Anim.Marquee(TitleText, TitleBox); };
         IsVisibleChanged += (_, _) =>
         {
             Anim.Marquee(TitleText, TitleBox);   // спрятали — бегущая строка стоит, показали — снова бежит
@@ -48,7 +49,7 @@ public partial class BarWindow : Window
 
         // Панель задач тоже «поверх всех» — после клика по ней поднимаемся обратно
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
-        timer.Tick += (_, _) => { if (IsVisible) Glass.BringToTop(this); };
+        timer.Tick += (_, _) => { if (IsVisible) { Glass.BringToTop(this); ShowProgress(); } };
         timer.Start();
 
         // Windows поднимает панель задач над нами при каждой смене активного окна (открыли Edge, развернули окно,
@@ -98,6 +99,53 @@ public partial class BarWindow : Window
         Resources["Fg"] = new SolidColorBrush(light ? Colors.Black : Colors.White);
         Resources["Fg2"] = new SolidColorBrush(light ? Color.FromArgb(0x99, 0, 0, 0) : Color.FromArgb(0xBB, 255, 255, 255));
         Resources["Hover"] = new SolidColorBrush(light ? Color.FromArgb(0x14, 0, 0, 0) : Color.FromArgb(0x1F, 255, 255, 255));
+        PaintEdges();
+    }
+
+    // Мягкие края: фон (обложка, подсветка под мышью, линия сверху) шире содержимого и плавно сходит на нет
+    const double Glow = 36, Inside = 22;   // насколько фон выходит за содержимое и насколько таяние заходит на него
+    double padL, padR;                     // сколько вышло слева и справа: рядом значки — меньше, на них фон не залезает
+    static bool Soft => Settings.Current.TaskbarEdges == 0;
+
+    // Где само содержимое, без растаявших краёв
+    public double BodyLeft => Left + padL;
+    public double BodyWidth => Math.Max(0, ActualWidth - padL - padR);
+
+    // Ставим содержимое в left..left+width; фону можно занять место от from до to
+    void Put(double left, double width, double from, double to)
+    {
+        padL = Soft ? Math.Clamp(left - from, 0, Glow) : 0;
+        padR = Soft ? Math.Clamp(to - left - width, 0, Glow) : 0;
+        Body.Margin = new Thickness(padL, 0, padR, 0);
+        Width = padL + width + padR;
+        Left = left - padL;
+        PaintEdges();
+    }
+
+    (bool, double, double, double, bool?) painted;   // для чего уже сделаны кисти: Place зовут каждые 1,5 с, зря не перерисовываем
+
+    void PaintEdges()
+    {
+        var now = (Soft, padL, padR, Width, shownLight);
+        if (now == painted) return;
+        painted = now;
+        ArtBox.OpacityMask = Soft ? Fade(Colors.Black) : null;
+        HoverBg.Background = Fade(((SolidColorBrush)Resources["Hover"]).Color);
+        TopLine.BorderBrush = Fade(Color.FromArgb(0x26, 255, 255, 255));
+    }
+
+    // Цвет, который к левому и правому краю плавно пропадает. Чёткие края — просто сплошной цвет
+    Brush Fade(Color c)
+    {
+        if (!Soft) return new SolidColorBrush(c);
+        var brush = new LinearGradientBrush { MappingMode = BrushMappingMode.Absolute, EndPoint = new Point(Width, 0) };
+        void Add(double x, double k) => brush.GradientStops.Add(new GradientStop(Color.FromArgb((byte)(c.A * k), c.R, c.G, c.B), x / Width));
+        // виджет-полоска (на панели почти нет места) — таяние не длиннее половины
+        double l = Math.Min(padL + Inside, Width / 2), r = Math.Min(padR + Inside, Width / 2);
+        // не по прямой, а сначала медленно, потом быстрее: по прямой край всё равно виден
+        Add(0, 0); Add(l * 0.35, 0.22); Add(l * 0.7, 0.72); Add(l, 1);
+        Add(Width - r, 1); Add(Width - r * 0.7, 0.72); Add(Width - r * 0.35, 0.22); Add(Width, 0);
+        return brush;
     }
 
     public void ShowTrack()
@@ -120,6 +168,19 @@ public partial class BarWindow : Window
         Theme.StyleButton(PrevButton, main: false, lit: false);
         Theme.StyleButton(NextButton, main: false, lit: false);
         Controls.Visibility = s.TaskbarControls ? Visibility.Visible : Visibility.Collapsed;
+        ShowProgress();
+    }
+
+    // Полоска «сколько проиграло». Длину меняем целыми пикселями экрана: виджет перерисовывается, только когда сдвиг видно.
+    // У радио и прямых эфиров длины нет — нет и полоски
+    void ShowProgress()
+    {
+        var all = Media.Duration;   // один раз: меняется в фоновом потоке
+        var on = Settings.Current.TaskbarProgress && all > TimeSpan.Zero;
+        ProgressTrack.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        if (!on) return;
+        var scale = VisualTreeHelper.GetDpi(this).DpiScaleX;
+        Progress.Width = Math.Round(ProgressTrack.ActualWidth * Math.Clamp(Media.Position / all, 0, 1) * scale) / scale;
     }
 
     // Настройки поменялись (бегущая строка, скорость, кнопки) — перезапускаем бегущую строку
@@ -161,9 +222,9 @@ public partial class BarWindow : Window
         // Windows ещё ни разу не ответила (только запустились) — ставим, куда выбрали: иначе виджет появлялся у часов и через миг прыгал
         if (zones.Count == 0)
         {
-            Width = FullWidth;
             var asked = busy != null || noFrameUntil != default;
-            Left = Math.Clamp(pos == 3 || !asked ? want : tray - FullWidth - 6, 0, screenW - Width);
+            var at = Math.Clamp(pos == 3 || !asked ? want : tray - FullWidth - 6, 0, screenW - FullWidth);
+            Put(at, FullWidth, Math.Max(0, at - Gap), Math.Min(at + FullWidth + Gap, tray));   // где соседи, не знаем — фон выходит чуть-чуть
             return;
         }
 
@@ -174,10 +235,14 @@ public partial class BarWindow : Window
                  : pos == 2 ? fit.Last()
                  : fit.OrderBy(z => Distance(z, want, Math.Min(FullWidth, z.End - z.Start))).First();
 
-        Width = Math.Clamp(zone.End - zone.Start, Math.Min(MinWidth_, zone.End - zone.Start), FullWidth);
+        // Мягким краям нужно место: если его хватает, содержимое отступает от соседей подальше (сужаться ради этого не будет)
+        var room = Soft ? Math.Clamp((zone.End - zone.Start - FullWidth) / 2, 0, Glow - Gap) : 0;
+        var (start, end) = (zone.Start + room, zone.End - room);
+        var width = Math.Clamp(end - start, Math.Min(MinWidth_, end - start), FullWidth);
         // При 125–175% края дробные: End-(End-Start) бывает на 1e-14 меньше Start, и Math.Clamp падал —
         // а с ним и Tick мини-плеера до bar.Visibility (после игры виджет не возвращался)
-        Left = pos == 2 ? zone.End - Width : Math.Max(zone.Start, Math.Min(want, zone.End - Width));
+        var left = pos == 2 ? end - width : Math.Max(start, Math.Min(want, end - width));
+        Put(left, width, zone.Start - Gap, zone.End + Gap);
     }
 
     // Насколько далеко промежуток от желаемого места (0 — виджет туда и так влезает)
@@ -278,6 +343,7 @@ public partial class BarWindow : Window
 
     void OnDown(object s, MouseButtonEventArgs e)
     {
+        PlayerMenu.CloseNow();   // обычно Windows закрывает меню сама, и этот клик до виджета не доходит; здесь — если меню фокуса не получило
         var before = new Point(Left, Top);
         Dragging = true;   // пока тащат, таймер мини-плеера не ставит виджет на место
         try { DragMove(); }               // ждёт, пока кнопку мыши отпустят
@@ -286,16 +352,19 @@ public partial class BarWindow : Window
 
         if (Top + Height / 2 < SystemParameters.WorkArea.Bottom - 4)
         {
-            PulledOut?.Invoke(new Point(Left, Top));   // вытащили вверх
+            PulledOut?.Invoke(new Point(BodyLeft, Top));   // вытащили вверх
             return;
         }
-        CustomLeft = Math.Max(0, Left);   // передвинули вдоль панели; за левым краем — значит «в самом начале», а не «не задано» (-1)
+        CustomLeft = Math.Max(0, BodyLeft);   // передвинули вдоль панели; за левым краем — значит «в самом начале», а не «не задано» (-1)
         Moved?.Invoke();
         Place();
     }
 
     void OnEnter(object s, MouseEventArgs e) => Anim.To(HoverBg, OpacityProperty, 1, 120);
     void OnLeave(object s, MouseEventArgs e) => Anim.To(HoverBg, OpacityProperty, 0, 200);
+
+    // Правая кнопка — меню: каким плеером управлять и настройки
+    void OnMenu(object s, MouseButtonEventArgs e) => PlayerMenu.Toggle(this, e);
 
     void OnPrev(object s, RoutedEventArgs e) => Media.Previous();
     void OnPlay(object s, RoutedEventArgs e) => Media.PlayPause();

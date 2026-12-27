@@ -32,7 +32,8 @@
              на обложку (BitmapCache), а не на каждом кадре анимаций. Под ним — подложка Base (только «без эффекта»),
              поверх — прозрачное затемнение Dim, чтобы текст читался -->
         <Grid x:Name="BgLayer" ClipToBounds="True" IsHitTestVisible="False" CacheMode="BitmapCache" Visibility="Collapsed">
-            <Image x:Name="BgArt" RenderTransformOrigin="0.5,0.5">
+            <!-- По центру: обложка выше окна, и прижатая к верху она обрезалась раньше увеличения — снизу оставалась тёмная полоска -->
+            <Image x:Name="BgArt" RenderTransformOrigin="0.5,0.5" VerticalAlignment="Center" HorizontalAlignment="Center">
                 <Image.RenderTransform>
                     <ScaleTransform x:Name="BgScale" ScaleX="1.2" ScaleY="1.2"/>
                 </Image.RenderTransform>

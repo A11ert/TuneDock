@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Windows.UI.ViewManagement;
 
 namespace TuneDock;
@@ -38,20 +39,7 @@ static class Theme
             _ => ui.GetColorValue(UIColorType.Background).R > 128
         };
 
-        // Акцент: цвет Windows, а если в настройках свой цвет — он
-        var a = ui.GetColorValue(IsLight ? UIColorType.AccentDark1 : UIColorType.AccentLight2);
-        var accent = Color.FromRgb(a.R, a.G, a.B);
-        // Испорченный цвет в settings.json (правили руками) — остаётся цвет Windows, иначе программа не запустится
-        try
-        {
-            // свой цвет — ровно тот, что выбрали (как кружок в настройках), и в светлой теме тоже
-            if (!string.IsNullOrEmpty(s.Accent)) accent = (Color)ColorConverter.ConvertFromString(s.Accent);
-        }
-        catch { }
-        Set("Accent", accent);
-        // Текст на кнопке цвета акцента: чёрный на светлом акценте, белый на тёмном
-        var bright = 0.299 * accent.R + 0.587 * accent.G + 0.114 * accent.B > 150;
-        Set("OnAccent", bright ? Colors.Black : Colors.White);
+        ApplyAccent();
 
         // Затемнение поверх стекла. «Без эффекта» — сплошной фон
         var tint = (byte)(s.Tint * 255 / 100);
@@ -79,6 +67,46 @@ static class Theme
             Set("Card", "#1AFFFFFF"); Set("FieldBg", "#26FFFFFF");
             Set("Hover", "#33FFFFFF"); Set("Track", "#33FFFFFF");
         }
+    }
+
+    static void ApplyAccent()
+    {
+        var s = Settings.Current;
+        // Акцент: цвет Windows, а если в настройках свой цвет или «из обложки» — он
+        var a = ui.GetColorValue(IsLight ? UIColorType.AccentDark1 : UIColorType.AccentLight2);
+        var accent = Color.FromRgb(a.R, a.G, a.B);
+        // Испорченный цвет в settings.json (правили руками) — остаётся цвет Windows, иначе программа не запустится
+        try
+        {
+            // свой цвет — ровно тот, что выбрали (как кружок в настройках), и в светлой теме тоже
+            if (s.Accent == FromCover) accent = CoverAccent() ?? accent;   // обложки нет — цвет Windows
+            else if (!string.IsNullOrEmpty(s.Accent)) accent = (Color)ColorConverter.ConvertFromString(s.Accent);
+        }
+        catch { }
+        Set("Accent", accent);
+        // Текст на кнопке цвета акцента: чёрный на светлом акценте, белый на тёмном
+        var bright = 0.299 * accent.R + 0.587 * accent.G + 0.114 * accent.B > 150;
+        Set("OnAccent", bright ? Colors.Black : Colors.White);
+    }
+
+    // --- Цвет из обложки ---
+    public const string FromCover = "cover";   // так он записан в настройке Accent
+    static BitmapSource? cover, measured;      // обложка на экране и та, для которой цвет уже посчитан
+    static (double Hue, double Sat) tone;
+
+    // На экране другая обложка — кнопки перекрашиваются вместе с ней. Changed не зовём: фон, углы и значок от акцента не зависят
+    public static void SetCover(BitmapSource? c)
+    {
+        if (c == cover) return;
+        cover = c;
+        if (Settings.Current.Accent == FromCover) ApplyAccent();
+    }
+
+    static Color? CoverAccent()
+    {
+        if (cover == null) return null;
+        if (cover != measured) { tone = CoverColor.Tone(cover); measured = cover; }
+        return CoverColor.Readable(tone.Hue, tone.Sat, IsLight);
     }
 
     // Стиль кнопок из настроек (мини-плеер и виджет в панели задач): 0 акцент (как во FluentFlyout), 1 минимальный,

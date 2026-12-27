@@ -8,19 +8,24 @@
 
     <!-- Виджет в панели задач, как Taskbar Widget во FluentFlyout:
          прозрачный, фон — размытая обложка, сверху тонкая светлая линия -->
-    <Grid x:Name="Root" MouseLeftButtonDown="OnDown" MouseEnter="OnEnter" MouseLeave="OnLeave" Background="#01000000">
+    <Grid x:Name="Root" MouseLeftButtonDown="OnDown" MouseRightButtonUp="OnMenu" MouseEnter="OnEnter" MouseLeave="OnLeave">
 
         <!-- Размытая обложка вместо фона. Размытие считаем один раз на обложку, а не на каждом кадре бегущей строки -->
+        <!-- Кисти этих трёх слоёв (с мягкими или чёткими краями) ставит PaintEdges. Маска — внутри кэша: считается один раз -->
         <Grid CacheMode="BitmapCache">
-            <Image x:Name="BgArt" Stretch="UniformToFill" Opacity="0.4">
-                <Image.Effect>
-                    <BlurEffect Radius="40"/>
-                </Image.Effect>
-            </Image>
+            <Grid x:Name="ArtBox">
+                <Image x:Name="BgArt" Stretch="UniformToFill" Opacity="0.4">
+                    <Image.Effect>
+                        <BlurEffect Radius="40"/>
+                    </Image.Effect>
+                </Image>
+            </Grid>
         </Grid>
-        <Border x:Name="HoverBg" Background="{DynamicResource Hover}" CornerRadius="6" Opacity="0"/>
-        <Border BorderBrush="#26FFFFFF" BorderThickness="0,1.25,0,0" CornerRadius="6"/>
+        <Border x:Name="HoverBg" CornerRadius="6" Opacity="0"/>
+        <Border x:Name="TopLine" BorderThickness="0,1.25,0,0" CornerRadius="6"/>
 
+        <!-- Само содержимое. С мягкими краями фон шире него — отступы ставит Put -->
+        <Grid x:Name="Body" Background="#01000000">
         <Grid Margin="4,0,2,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="32"/>
@@ -54,6 +59,12 @@
                 <Button x:Name="PlayButton" Style="{StaticResource IconButton}" Width="28" Height="28" Margin="1,0" FontSize="13" Content="&#xE768;" Click="OnPlay"/>
                 <Button x:Name="NextButton" Style="{StaticResource IconButton}" Width="28" Height="28" Margin="1,0" FontSize="13" Content="&#xE893;" Click="OnNext" ToolTip="{DynamicResource L.Next}"/>
             </StackPanel>
+        </Grid>
+            <!-- Полоска внизу: сколько песни уже проиграло -->
+            <Border x:Name="ProgressTrack" Height="2" VerticalAlignment="Bottom" Margin="4,0,4,1" CornerRadius="1"
+                    Background="{DynamicResource Hover}" IsHitTestVisible="False" Visibility="Collapsed">
+                <Border x:Name="Progress" HorizontalAlignment="Left" Width="0" CornerRadius="1" Background="{DynamicResource Accent}"/>
+            </Border>
         </Grid>
     </Grid>
 </Window>

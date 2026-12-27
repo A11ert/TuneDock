@@ -70,6 +70,7 @@ public partial class MiniWindow : Window
         };
         volumeHint = new VolumeHint(ArtistText);
         MouseWheel += (_, e) => volumeHint.Wheel(e);   // колесо над плеером — громкость
+        MouseRightButtonUp += (_, e) => PlayerMenu.Toggle(this, e);   // правая кнопка — то же меню, что у виджета
         Media.Changed += () => Dispatcher.BeginInvoke(ShowTrack);
         Media.TrackChanged += () => Dispatcher.BeginInvoke(OnTrackChanged);
         marqueeKey = MarqueeKey();
@@ -155,6 +156,7 @@ public partial class MiniWindow : Window
         bar?.ShowTrack();
         UpdateEq();
         ShowBackground();
+        ShowAccent();
 
         // Повтор одной песни — свой значок; цвет и вид кнопок (кружок акцента / бледные) задаёт SetToggle
         RepeatButton.Content = Media.Repeat == Windows.Media.MediaPlaybackAutoRepeatMode.Track ? "" : "";
@@ -273,7 +275,7 @@ public partial class MiniWindow : Window
             fullscreen = Settings.Current.HideInFullscreen
                 && (fullscreenRaw || (fullscreen && (!calm || library is { Quick: true } || LibraryWindow.Returning)));
         }
-        // Текст песни — над тем, что видно: виджетом в панели задач или мини-плеером. В игре, в стене, под плейлистами и спрятанным через трей — нет
+        // Текст песни — над тем, что видно: виджетом в панели задач или мини-плеером. В игре, в стене, под плейлистами или меню и спрятанным через трей — нет
         if (lyrics != null)
         {
             var onBar = dock == Side.Taskbar && bar != null;
@@ -281,7 +283,7 @@ public partial class MiniWindow : Window
             var area = SystemParameters.WorkArea;
             var go = WantedLeft();
             var toWall = dock == Side.Right ? go == area.Right - Peek : dock == Side.Left && go == area.Left - Width + Peek;
-            lyrics.Follow(onBar ? bar! : this, !userHidden && !fullscreen && library == null && (onBar || !gone && !tucked && !toWall), onBar ? 1 : Zoom.ScaleX);
+            lyrics.Follow(onBar ? bar! : this, !userHidden && !fullscreen && library == null && !PlayerMenu.IsOpen && (onBar || !gone && !tucked && !toWall), onBar ? 1 : Zoom.ScaleX);
         }
         if (dragging) return;
 
@@ -335,7 +337,7 @@ public partial class MiniWindow : Window
 
         // В стене: мышь рядом (или открыты плейлисты) — выезжаем, ушла — через полсекунды заезжаем обратно
         if (MouseNear()) mouseNearAt = Clock.Now;
-        var peek = library is { Quick: false } || Clock.Now - mouseNearAt < TimeSpan.FromMilliseconds(500);   // окно по горячей клавише стоит у мыши, не у плеера
+        var peek = library is { Quick: false } || PlayerMenu.IsOpen || Clock.Now - mouseNearAt < TimeSpan.FromMilliseconds(500);   // окно по горячей клавише стоит у мыши, не у плеера
         return dock == Side.Right
             ? (peek ? a.Right - Width : a.Right - Peek)
             : (peek ? a.Left : a.Left - Width + Peek);
@@ -413,7 +415,14 @@ public partial class MiniWindow : Window
     {
         await Task.Delay(6100);   // await в UI-потоке — и продолжение в UI-потоке, WPF трогать можно
         ShowBackground();
+        ShowAccent();
         bar?.ShowTrack();         // и фон виджета в панели задач: там тот же предел 6 с
+    }
+
+    // Цвет кнопок из обложки (если выбран) меняется вместе с фоном: новая обложка ещё не пришла — до 6 с держим прошлый
+    void ShowAccent()
+    {
+        if (Media.Cover != null || !Media.HasPlayer || Clock.Now - trackAt > TimeSpan.FromSeconds(6)) Theme.SetCover(Media.Cover);
     }
 
     int shownBgStyle;   // какой стиль фона уже на экране
@@ -506,6 +515,7 @@ public partial class MiniWindow : Window
 
     void OnEmptyClick(object s, MouseButtonEventArgs e)
     {
+        PlayerMenu.CloseNow();   // как у виджета: на случай, если меню фокуса не получило
         // Останавливаем выезд/заезд, чтобы окно тащилось с того места, где его видно
         var now = Left;
         Anim.StopSlide(this, LeftProperty);

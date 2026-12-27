@@ -322,9 +322,34 @@ static class Media
         var id = s.SourceAppUserModelId;
         var m = mainT;
         if (m != null && m.Id == id && Array.Exists(all, t => t == m)) return m;   // уже узнали по песне (ResolveMain)
-        return all.Where(t => t.Id == id)
-                  .OrderByDescending(t => t.Playing).ThenByDescending(t => t.PlayedAt).ThenByDescending(t => t == shownT || t.From != null && t.From == shownT)
-                  .FirstOrDefault();
+        return Best(all, id);
+    }
+
+    // Лучший из плееров с этим именем программы: играющий, иначе тот, что играл последним, иначе показанный
+    static Tracked? Best(Tracked[] all, string id) =>
+        all.Where(t => t.Id == id)
+           .OrderByDescending(t => t.Playing).ThenByDescending(t => t.PlayedAt).ThenByDescending(t => t == shownT || t.From != null && t.From == shownT)
+           .FirstOrDefault();
+
+    // --- Выбор плеера вручную (меню правой кнопкой) ---
+    // Имя программы, которую выбрали; null — выбираем сами. Помним до выхода из программы: иначе через неделю виджет показывал бы
+    // стоящее видео, а почему — уже не вспомнить. Программу закрыли — показываем другую, откроют снова — вернёмся к ней
+    public static string? Chosen => chosen;
+    static volatile string? chosen;
+
+    public static void Choose(string? id)
+    {
+        chosen = id;
+        if (manager != null) _ = Task.Run(() => { switchId++; Attach(); });   // switchId — отложенная смена плеера отменяется
+    }
+
+    // Что показать в меню: по одной строчке на программу
+    public static async Task<List<(string Id, string Song)>> Players()
+    {
+        var all = tracked;
+        var list = all.Select(t => t.Id).Where(id => id != "").Distinct().Select(id => Best(all, id)!).ToArray();
+        var songs = await Task.WhenAll(list.Select(t => Track(t.S)));
+        return list.Select((t, i) => (t.Id, songs[i] is var (title, artist) ? artist == "" ? title : title + " — " + artist : "")).ToList();
     }
 
     // Какой из наших объектов Windows считает главным. GetCurrentSession — всегда отдельный объект Windows, сравнить с нашими
@@ -374,12 +399,16 @@ static class Media
         if (m != null && m.Playing && m != shownT && Array.Exists(tracked, t => t == m)) OnCurrentChanged();
     }
 
-    static async Task<string?> Song(GlobalSystemMediaTransportControlsSession s)
+    static async Task<string?> Song(GlobalSystemMediaTransportControlsSession s) =>
+        await Track(s).ConfigureAwait(false) is var (title, artist) ? title + "|" + artist : null;   // без названия не сравниваем
+
+    // Песня плеера; null — названия нет или плеер не ответил
+    static async Task<(string Title, string Artist)?> Track(GlobalSystemMediaTransportControlsSession s)
     {
         try
         {
             var p = await s.TryGetMediaPropertiesAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(1)).ConfigureAwait(false);
-            return string.IsNullOrEmpty(p.Title) ? null : p.Title + "|" + p.Artist;   // без названия не сравниваем
+            return string.IsNullOrEmpty(p.Title) ? null : (p.Title, p.Artist ?? "");
         }
         catch { return null; }
     }
@@ -461,7 +490,8 @@ static class Media
             if (tr != null && !Array.Exists(tracked, t => t == tr)) return ("«плеер пересоздан»", true);
         }
         var current = Find(manager.GetCurrentSession());
-        var other = current?.Playing == true ? current.S
+        // Показанный выбрали вручную — чужие программы не считаем, даже если они играют
+        var other = current?.Playing == true && (chosen == null || tr?.Id != chosen || current.Id == chosen) ? current.S
                   : Array.Find(tracked, t => t.Playing && (tr == null || t.Id == tr.Id))?.S;
         if (other == null) return (null, false);
         var p = await other.TryGetMediaPropertiesAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3));
@@ -492,7 +522,9 @@ static class Media
         try { next = Pick(); } catch { }   // тот же выбор, что сделает Attach
         // тот же плеер (или он же, пересозданный Windows) — ждать незачем: экран не моргнёт
         var sh = shownT;
-        if (sh != null && (next == null || !next.Playing && next != sh && next.From != sh))
+        // Выбранный вручную плеер пропал — может, только на миг между песнями: и на играющий сразу не перескакиваем
+        var lost = chosen != null && sh?.Id == chosen && next?.Id != chosen;
+        if (sh != null && (lost || next == null || !next.Playing && next != sh && next.From != sh))
         {
             _ = Task.Delay(1500).ContinueWith(_ => { if (id == switchId) Attach(); });
             return;
@@ -500,11 +532,12 @@ static class Media
         Attach();
     }
 
-    // Какой плеер показывать: главный, если играет; иначе любой играющий; иначе тот, что уже показан (если он ещё есть);
+    // Какой плеер показывать: выбранный вручную; иначе главный, если играет; иначе любой играющий; иначе тот, что уже показан (если он ещё есть);
     // иначе главный или любой из той же программы. Состояние — по копиям из событий (не GetPlaybackInfo, см. Tracked)
     static Tracked? Pick()
     {
         var all = tracked;
+        if (chosen is { } mine && Best(all, mine) is { } own) return own;
         var current = Find(manager!.GetCurrentSession());
         if (current?.Playing == true) return current;
         var playing = Array.Find(all, t => t.Playing);

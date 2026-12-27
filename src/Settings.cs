@@ -12,7 +12,7 @@ public class AppSettings
     public int Theme { get; set; } = 0;        // 0 как в Windows, 1 светлая, 2 тёмная
     public int Backdrop { get; set; } = 1;     // 0 Mica, 1 Acrylic (стекло), 2 Mica Alt, 3 без эффекта
     public int Tint { get; set; } = 20;        // затемнение фона, %
-    public string Accent { get; set; } = "";   // "" — цвет Windows, иначе #RRGGBB
+    public string Accent { get; set; } = "";   // "" — цвет Windows, "cover" — из обложки песни, иначе #RRGGBB
     public int Corners { get; set; } = 0;      // 0 скруглённые, 1 слегка, 2 прямые
     public int Size { get; set; } = 1;         // 0 компактный, 1 обычный, 2 крупный
     public int AnimSpeed { get; set; } = 2;    // 0 выкл, 1 быстро, 2 обычно, 3 медленно
@@ -30,6 +30,8 @@ public class AppSettings
     public int TaskbarPosition { get; set; } = 2;     // 0 слева, 1 по центру, 2 у часов, 3 где отпустил
     public bool TaskbarControls { get; set; } = true; // кнопки назад/играть/вперёд
     public bool TaskbarBlur { get; set; } = true;     // размытая обложка как фон
+    public int TaskbarEdges { get; set; } = 0;        // края: 0 мягкие (фон плавно сходит на нет), 1 чёткие
+    public bool TaskbarProgress { get; set; } = true; // полоска внизу: сколько песни уже проиграло
 
     // Уведомление о смене трека
     public bool ToastEnabled { get; set; } = true;

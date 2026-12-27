@@ -180,8 +180,9 @@ public partial class LyricsWindow : Window
         var a = SystemParameters.WorkArea;
         var h = Body.Height * scale;
         below = host is not BarWindow && host.Top - Gap - h < a.Top;
-        Left = host.Left;
-        Width = host.ActualWidth;
+        var bar = host as BarWindow;   // у виджета с мягкими краями окно шире содержимого — панель стоит над содержимым
+        Left = bar?.BodyLeft ?? host.Left;
+        Width = bar?.BodyWidth ?? host.ActualWidth;
         Top = below ? host.Top + host.ActualHeight + Gap : host.Top - Gap - h;
     }
 

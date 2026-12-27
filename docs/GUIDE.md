@@ -15,6 +15,10 @@
 - **Taskbar widget** — drag the player onto the taskbar and it turns into a compact widget inside it. It keeps clear of the taskbar icons
   and can sit on the left, in the center, by the clock, or where you drop it. Drag it up to get the regular player back.
   Needs a taskbar at the bottom of the main screen that is not set to auto-hide.
+  A thin line at the bottom shows how much of the song has played, and the edges of the widget fade softly into the taskbar
+  (both can be changed in Settings → Taskbar).
+- **Choose the player to control** — TuneDock picks the one that is playing. If several are open and it picks the wrong one, right-click the widget
+  or the mini player and choose another; *Automatic* switches back. The choice lasts until you exit TuneDock.
 - **YouTube Music or Spotify built in** — choose one in Settings → Music. It plays in the background inside TuneDock, and the library window
   shows its playlists and search. Only one works at a time: when you switch, the other one closes, but its sign-in is kept.
   - **YouTube Music** (the default) — sign in once inside the app; your playlists and Liked Music appear in the library.
@@ -46,7 +50,7 @@
 - **Track change notification** at the top or bottom of the screen (left, center or right), for 2, 3 or 5 seconds; can be turned off.
 - **Hides during games and fullscreen video** and reappears when you exit them.
 - The mini player, taskbar widget and notification live on the main screen; on a multi-monitor setup they stay there.
-- **Looks like Windows 11** — Mica, Acrylic, Mica Alt or solid background, light and dark themes, accent color, corner style,
+- **Looks like Windows 11** — Mica, Acrylic, Mica Alt or solid background, light and dark themes, accent color (it can follow the album cover), corner style,
   three sizes, a background from the album cover, four button styles, animation speed.
 - English and Russian interface, tray icon, starts with Windows (on by default, can be turned off).
 - **Tells you about new versions** — after it starts and then once a day TuneDock checks this repository's Releases. When there is a newer version,
@@ -160,12 +164,13 @@ All the code is in [`src`](../src):
 | `PlayerWindow.xaml(.cs)` | the hidden built-in YouTube Music (WebView2) |
 | `SpotifyWindow.xaml(.cs)` | the same for Spotify: its website in WebView2, if Spotify is chosen in the settings |
 | `Media.cs` | what is playing in Windows (any player) |
+| `PlayerMenu.xaml(.cs)` | the right-click menu: which player to control |
 | `YouTube.cs` | playlists and songs from YouTube Music |
 | `Spotify.cs` | playlists and songs from Spotify (Web API): sign-in, requests |
 | `Volume.cs`, `VolumeHint.cs` | Windows volume and music-only volume, mouse wheel volume |
 | `Hotkey.cs`, `SideButton.cs` | the system-wide shortcut and the side mouse button that open the player at the mouse |
 | `TrackToast.xaml(.cs)` | the track change notification |
-| `SettingsWindow.xaml(.cs)`, `Settings.cs`, `Theme.cs`, `Glass.cs` | settings, colors, Mica / Acrylic |
+| `SettingsWindow.xaml(.cs)`, `Settings.cs`, `Theme.cs`, `CoverColor.cs`, `Glass.cs` | settings, colors, the main color of a cover, Mica / Acrylic |
 | `Anim.cs` | animations |
 | `Fullscreen.cs` | detects games and fullscreen video |
 | `Tray.cs`, `Autostart.cs` | tray icon and its menu, *Start with Windows* |
