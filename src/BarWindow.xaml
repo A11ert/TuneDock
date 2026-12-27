@@ -7,7 +7,7 @@
         FontFamily="Segoe UI Variable Text, Segoe UI">
 
     <!-- Виджет в панели задач, как Taskbar Widget во FluentFlyout:
-         прозрачный, фон — размытая обложка, сверху тонкая светлая линия -->
+         прозрачный, фон — размытая обложка; у карточки (чёткие края) сверху тонкая светлая линия -->
     <Grid x:Name="Root" MouseLeftButtonDown="OnDown" MouseRightButtonUp="OnMenu" MouseEnter="OnEnter" MouseLeave="OnLeave">
 
         <!-- Размытая обложка вместо фона. Размытие считаем один раз на обложку, а не на каждом кадре бегущей строки -->

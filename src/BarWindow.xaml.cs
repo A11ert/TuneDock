@@ -102,7 +102,7 @@ public partial class BarWindow : Window
         PaintEdges();
     }
 
-    // Мягкие края: фон (обложка, подсветка под мышью, линия сверху) шире содержимого и плавно сходит на нет
+    // Мягкие края: фон (обложка, подсветка под мышью) шире содержимого и плавно сходит на нет
     const double Glow = 36, Inside = 22;   // насколько фон выходит за содержимое и насколько таяние заходит на него
     double padL, padR;                     // сколько вышло слева и справа: рядом значки — меньше, на них фон не залезает
     static bool Soft => Settings.Current.TaskbarEdges == 0;
@@ -122,16 +122,18 @@ public partial class BarWindow : Window
         PaintEdges();
     }
 
-    (bool, double, double, double, bool?) painted;   // для чего уже сделаны кисти: Place зовут каждые 1,5 с, зря не перерисовываем
+    (bool, bool, double, double, double, bool?) painted;   // для чего уже сделаны кисти: Place зовут каждые 1,5 с, зря не перерисовываем
 
     void PaintEdges()
     {
-        var now = (Soft, padL, padR, Width, shownLight);
+        var card = !Soft && Settings.Current.TaskbarBlur;   // чёткие края и фон из обложки — виджет выглядит карточкой
+        var now = (Soft, card, padL, padR, Width, shownLight);
         if (now == painted) return;
         painted = now;
         ArtBox.OpacityMask = Soft ? Fade(Colors.Black) : null;
         HoverBg.Background = Fade(((SolidColorBrush)Resources["Hover"]).Color);
-        TopLine.BorderBrush = Fade(Color.FromArgb(0x26, 255, 255, 255));
+        // Светлая линия — верхний край карточки. Без карточки она висела бы второй линией под краем самой панели задач
+        TopLine.BorderBrush = card ? new SolidColorBrush(Color.FromArgb(0x26, 255, 255, 255)) : null;
     }
 
     // Цвет, который к левому и правому краю плавно пропадает. Чёткие края — просто сплошной цвет
