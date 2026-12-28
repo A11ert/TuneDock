@@ -166,7 +166,7 @@ public partial class SettingsWindow : Window
         var h = Settings.Current.Hotkey ?? "";
         HotkeyButton.Content = recording ? Loc.T("PressKeys") : h == "" ? Loc.T("Off") : Hotkey.Show(h);
         HotkeyButton.SetResourceReference(ForegroundProperty, recording || Hotkey.Taken ? "Accent" : "Fg");
-        HotkeyNote.Text = recording ? Loc.T("HotkeyRecordTip") : Hotkey.Taken ? Loc.T("HotkeyTaken") : Loc.T("HotkeyHint");
+        HotkeyNote.Text = recording ? Loc.T("HotkeyRecordTip") : Hotkey.Taken ? Loc.T("HotkeyTaken") : Hotkey.Alone(h) ? Loc.T("HotkeyAlone") : Loc.T("HotkeyHint");
     }
 
     void OnHotkey(object s, RoutedEventArgs e)
@@ -196,9 +196,8 @@ public partial class SettingsWindow : Window
         var mods = Keyboard.Modifiers;
         if (mods == ModifierKeys.None && key == Key.Escape) { StopRecording(); return; }
         if (mods == ModifierKeys.None && key is Key.Back or Key.Delete) { Settings.Set("Hotkey", ""); StopRecording(); return; }
-        // Без Ctrl/Alt/Win клавиша (и Shift+буква — заглавная) перестала бы печататься во всех программах — так можно только F1–F24.
+        // Можно и одну клавишу, без Ctrl/Alt/Win: в других программах она перестанет работать — об этом скажет ShowHotkey.
         // Системные сочетания (Alt+F4, Alt+Tab, Alt+Esc, Alt+Space) не берём: они перестали бы работать везде
-        if ((mods & (ModifierKeys.Control | ModifierKeys.Alt | ModifierKeys.Windows)) == 0 && key is < Key.F1 or > Key.F24) return;
         if (key is Key.Tab or Key.Escape || (mods.HasFlag(ModifierKeys.Alt) && key is Key.F4 or Key.Space)) return;
         if (Hotkey.Text(mods, key) is not { } text) return;   // клавиша, которую Windows не зарегистрирует, — ждём другую
         Settings.Set("Hotkey", text);

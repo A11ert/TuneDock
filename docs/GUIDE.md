@@ -37,6 +37,7 @@
   ← → switch songs, ↑ ↓ change the music volume, and the mouse wheel over the volume sliders works too — so in a game
   Alt + ~, →, Alt + ~ skips a song without aiming the mouse. Press the keys again or Esc to close it and the game gets
   the focus back; a click outside closes it too. Change or turn off the shortcut in Settings → System.
+  It can also be a single key, such as Insert or F8. That key then stops working in other programs, so pick one you don't need.
   There you can also make a **side mouse button** (Back or Forward) open it. In browsers and most apps that button then stops
   working as Back / Forward; games that read the mouse directly may still see the press, so pick a button your game doesn't use.
   The side button does not work in games and apps running as administrator — use Alt + ~ there.

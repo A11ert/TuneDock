@@ -74,6 +74,9 @@ static class Hotkey
         return vk == 0 ? null : (mods, (uint)vk);
     }
 
+    // Клавиша без Ctrl/Alt/Win (Shift не в счёт: Shift+M — это заглавная M). Windows отдаёт её только нам, другим программам — нет
+    public static bool Alone(string s) => Parse(s) is { } p && (p.Mods & (Alt | Ctrl | Win)) == 0;
+
     // Нажатое в настройках сочетание — в текст для файла настроек; null — такую клавишу Windows не зарегистрирует
     public static string? Text(ModifierKeys m, Key k)
     {
@@ -96,7 +99,8 @@ static class Hotkey
         ["OemSemicolon"] = ";", ["Oem1"] = ";", ["OemQuotes"] = "'", ["Oem7"] = "'",
         ["OemComma"] = ",", ["OemPeriod"] = ".", ["OemQuestion"] = "/", ["Oem2"] = "/",
         ["OemPipe"] = "\\", ["Oem5"] = "\\", ["OemBackslash"] = "\\", ["Oem102"] = "\\",
-        ["Return"] = "Enter", ["Next"] = "PageDown", ["Prior"] = "PageUp", ["Capital"] = "CapsLock",
+        ["Return"] = "Enter", ["Next"] = "PageDown", ["Prior"] = "PageUp", ["Capital"] = "CapsLock", ["Scroll"] = "ScrollLock",
+        ["Add"] = "Num +", ["Subtract"] = "Num -", ["Multiply"] = "Num *", ["Divide"] = "Num /", ["Decimal"] = "Num .",
     };
 
     public static string Show(string s) =>
