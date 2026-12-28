@@ -143,7 +143,12 @@ public partial class LyricsWindow : Window
     void OnHostMoved(object? s, EventArgs e) { if (IsVisible) Place(); }
 
     // Плеер спрятали (стал виджетом, виджет вытащили из панели задач) — панель пропадает сразу, а не висит над пустым местом
-    void OnHostShown(object s, DependencyPropertyChangedEventArgs e) { if (!((Window)s).IsVisible) Vanish(); }
+    void OnHostShown(object s, DependencyPropertyChangedEventArgs e)
+    {
+        if (((Window)s).IsVisible) return;
+        if (s is BarWindow && Taskbar.Now().Hidden) Set(false);   // виджет уехал вместе с панелью задач — гаснем плавно
+        else Vanish();
+    }
 
     void Vanish()
     {
@@ -183,7 +188,7 @@ public partial class LyricsWindow : Window
         var bar = host as BarWindow;   // у виджета с мягкими краями окно шире содержимого — панель стоит над содержимым
         Left = bar?.BodyLeft ?? host.Left;
         Width = bar?.BodyWidth ?? host.ActualWidth;
-        Top = below ? host.Top + host.ActualHeight + Gap : host.Top - Gap - h;
+        Top = below ? host.Top + host.ActualHeight + Gap : (bar?.ShownTop ?? host.Top) - Gap - h;
     }
 
     // Текст или строчка сменились

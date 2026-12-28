@@ -21,6 +21,7 @@ public partial class LibraryWindow : Window
     bool closed, signingIn, closingAnimated, shown;
     bool warming;   // сейчас запускается встроенный плеер — потерю фокуса не считаем «кликом мимо»
     readonly Window anchor;   // мини-плеер или виджет в панели задач, рядом с которым стоим
+    double AnchorTop => anchor is BarWindow bar ? bar.ShownTop : anchor.Top;
     // Окно по горячей клавише: стоит не у плеера, а там, где мышь (она — в середине окна), на её мониторе
     readonly Point? at;
     readonly Rect area;
@@ -228,7 +229,7 @@ public partial class LibraryWindow : Window
         // Закрываем уже после OnClosing (при выключенных анимациях done вызывается сразу, а Close внутри OnClosing
         // роняет WPF) и только один раз (окно могли уже закрыть, пока шла анимация).
         // Окно над плеером — сворачиваемся вниз, к нему; под плеером (и окно по горячей клавише) — вверх
-        Anim.CollapseWindow(this, Body, keepBottom: !Quick && Top < anchor.Top, 200,
+        Anim.CollapseWindow(this, Body, keepBottom: !Quick && Top < AnchorTop, 200,
             done: () => Dispatcher.BeginInvoke(() => { collapsed = true; if (!closed) Close(); }));
     }
 
@@ -523,8 +524,8 @@ public partial class LibraryWindow : Window
     {
         var a = Quick ? area : SystemParameters.WorkArea;
         var h = ActualHeight;
-        var top = at is Point p ? p.Y - h / 2 : anchor.Top - h - 12;
-        if (!Quick && top < a.Top + 12) top = anchor.Top + anchor.ActualHeight + 12;
+        var top = at is Point p ? p.Y - h / 2 : AnchorTop - h - 12;
+        if (!Quick && top < a.Top + 12) top = AnchorTop + anchor.ActualHeight + 12;
         return Math.Max(a.Top + 12, Math.Min(top, a.Bottom - h - 12));   // если окно выше экрана — прижимаем к верху (Clamp тут упал бы)
     }
 

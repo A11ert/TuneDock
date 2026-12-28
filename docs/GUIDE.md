@@ -14,7 +14,7 @@
   Hover over the strip to bring it back.
 - **Taskbar widget** — drag the player onto the taskbar and it turns into a compact widget inside it. It keeps clear of the taskbar icons
   and can sit on the left, in the center, by the clock, or where you drop it. Drag it up to get the regular player back.
-  Needs a taskbar at the bottom of the main screen that is not set to auto-hide.
+  Needs a taskbar at the bottom of the main screen. If the taskbar hides automatically, the widget slides in and out with it.
   A thin line at the bottom shows how much of the song has played, and the edges of the widget fade softly into the taskbar
   (both can be changed in Settings → Taskbar).
 - **Choose the player to control** — TuneDock picks the one that is playing. If several are open and it picks the wrong one, right-click the widget
@@ -160,7 +160,7 @@ All the code is in [`src`](../src):
 | File | What it does |
 |---|---|
 | `MiniWindow.xaml(.cs)` | the mini player: cover, title, buttons, edge docking, taskbar mode |
-| `BarWindow.xaml(.cs)` | the taskbar widget |
+| `BarWindow.xaml(.cs)`, `Taskbar.cs` | the taskbar widget; where the Windows taskbar is right now, even when it hides itself |
 | `LibraryWindow.xaml(.cs)` | volume sliders, search, playlists and songs |
 | `PlayerWindow.xaml(.cs)` | the hidden built-in YouTube Music (WebView2) |
 | `SpotifyWindow.xaml(.cs)` | the same for Spotify: its website in WebView2, if Spotify is chosen in the settings |

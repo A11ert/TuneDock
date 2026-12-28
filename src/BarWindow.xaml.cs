@@ -56,13 +56,72 @@ public partial class BarWindow : Window
         // поэтому следующие 0,25 с поднимаемся на каждом кадре экрана
         onForeground = (_, _, _, _, _, _, _) => RaiseSoon();
         hook = SetWinEventHook(ForegroundEvent, ForegroundEvent, IntPtr.Zero, onForeground, 0, 0, OutOfContext);
-        Closed += (_, _) => { if (hook != IntPtr.Zero) UnhookWinEvent(hook); CompositionTarget.Rendering -= RaiseEveryFrame; };
+        // Скрывающаяся панель едет — Windows сообщает о каждом её шаге, и мы едем вместе с ней
+        onTaskbarMoved = (_, _, hwnd, obj, _, _, _) => { if (hwnd == watched && obj == 0) { Follow(); RaiseSoon(); } };
+        Closed += (_, _) => { if (hook != IntPtr.Zero) UnhookWinEvent(hook); Watch(IntPtr.Zero); CompositionTarget.Rendering -= RaiseEveryFrame; };
+    }
+
+    bool allowed;   // показываться можно: не игра, не спрятан через трей, плеер живёт в панели задач
+
+    // Зовёт мини-плеер 10 раз в секунду
+    public void Allow(bool on) { allowed = on; Follow(); }
+
+    // Встаём по высоте туда, где сейчас панель задач; спряталась она — прячемся и мы
+    void Follow()
+    {
+        if (Dragging) return;
+        var (top, height, hides, hidden) = Taskbar.Now();
+        Watch(allowed && hides ? Taskbar.Window : IntPtr.Zero);
+        if (peeking)
+        {
+            if (allowed && hidden) return;
+            peeking = false;   // панель выехала сама (или началась игра) — дальше как обычно
+            PaintEdges();
+            Anim.StopSlide(this, TopProperty);
+        }
+        if (!allowed || height == 0 || hidden) { if (IsVisible) Hide(); return; }
+        Top = top + (height - Height) / 2;
+        if (IsVisible) return;
+        Place();   // сначала на место: значки могли сдвинуться, пока нас не было
+        Show();
+    }
+
+    bool peeking;   // виджет на виду, хотя панель задач спрятана
+
+    // Плеер бросили на спрятанную панель: виджет 2 с виден на своём месте и уезжает за край — понятно, куда он делся.
+    // (Саму панель Windows 11 не выдвигает, даже если сделать её активным окном)
+    public async void Peek()
+    {
+        peeking = true;
+        PaintEdges();
+        Top = ShownTop;
+        Show();
+        await Task.Delay(2000);
+        if (Dragging) { peeking = false; PaintEdges(); }   // виджет уже тащат — не вырываем его из-под мыши
+        if (!peeking) return;
+        Anim.SlideWindow(this, TopProperty, SystemParameters.PrimaryScreenHeight, 200, accelerate: true, done: () => { peeking = false; Follow(); PaintEdges(); });
+    }
+
+    readonly WinEventProc onTaskbarMoved;
+    IntPtr watched, moveHook;   // за каким окном панели следим (0 — ни за каким: она не скрывается)
+
+    void Watch(IntPtr taskbar)
+    {
+        if (taskbar == watched) return;
+        if (moveHook != IntPtr.Zero) UnhookWinEvent(moveHook);
+        watched = taskbar;
+        moveHook = IntPtr.Zero;
+        if (taskbar == IntPtr.Zero) return;
+        var thread = GetWindowThreadProcessId(taskbar, out var pid);   // только поток самой панели, а не движение всех окон Windows
+        moveHook = SetWinEventHook(MoveEvent, MoveEvent, IntPtr.Zero, onTaskbarMoved, pid, thread, OutOfContext);
     }
 
     delegate void WinEventProc(IntPtr hook, uint ev, IntPtr hwnd, int obj, int child, uint thread, uint time);
     [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr module, WinEventProc proc, uint pid, uint tid, uint flags);
     [DllImport("user32.dll")] static extern bool UnhookWinEvent(IntPtr hook);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
     const uint ForegroundEvent = 0x0003;                       // EVENT_SYSTEM_FOREGROUND — сменилось активное окно
+    const uint MoveEvent = 0x800B;                             // EVENT_OBJECT_LOCATIONCHANGE — окно сдвинулось
     const uint OutOfContext = 0x0000;   // сообщения приходят в наш UI-поток; свои окна (плейлисты, настройки) тоже считаем — после них Проводник так же поднимает панель
     readonly WinEventProc onForeground;   // держим ссылку: иначе сборщик мусора удалит делегат, и Windows вызовет пустоту
     readonly IntPtr hook;
@@ -106,6 +165,8 @@ public partial class BarWindow : Window
 
     // Где само содержимое, без растаявших краёв
     public double BodyLeft => Left + padL;
+    // Верх виджета, когда панель задач на виду: окна над ним не съезжают вниз, если она спряталась
+    public double ShownTop => Dragging ? Top : SystemParameters.PrimaryScreenHeight - (Taskbar.Height + Height) / 2;
     public double BodyWidth => Math.Max(0, ActualWidth - padL - padR);
 
     // Ставим содержимое в left..left+width; фону можно занять место от from до to.
@@ -120,16 +181,18 @@ public partial class BarWindow : Window
         PaintEdges();
     }
 
-    (bool, bool, double, double, double, bool?) painted;   // для чего уже сделаны кисти: Place зовут каждые 1,5 с, зря не перерисовываем
+    (bool, bool, bool, double, double, double, bool?) painted;   // для чего уже сделаны кисти: Place зовут каждые 1,5 с, зря не перерисовываем
 
     void PaintEdges()
     {
         var card = !Soft && Settings.Current.TaskbarBlur;   // чёткие края и фон из обложки — виджет выглядит карточкой
-        var now = (Soft, card, padL, padR, Width, shownLight);
+        var now = (Soft, card, peeking, padL, padR, Width, shownLight);
         if (now == painted) return;
         painted = now;
         Back.Margin = Soft ? default : Body.Margin;   // чёткие края — фон ровно по содержимому
         ArtBox.OpacityMask = Soft ? Fade(Colors.Black) : null;
+        // панели задач под виджетом сейчас нет — подкладываем её цвет, иначе название ложится на текст чужого окна
+        Back.Background = !peeking ? null : Fade(shownLight == true ? Color.FromRgb(0xEE, 0xEE, 0xEE) : Color.FromRgb(0x1C, 0x1C, 0x1C));
         HoverBg.Background = Fade(((SolidColorBrush)Resources["Hover"]).Color);
         // Светлая линия — верхний край карточки. Без карточки она висела бы второй линией под краем самой панели задач
         TopLine.BorderBrush = card ? new SolidColorBrush(Color.FromArgb(0x26, 255, 255, 255)) : null;
@@ -194,11 +257,10 @@ public partial class BarWindow : Window
     // но только на свободное место, не поверх значков программ, «Пуска», поиска и погоды
     public void Place()
     {
-        var a = SystemParameters.WorkArea;
         var screenW = SystemParameters.PrimaryScreenWidth;
-        var barH = SystemParameters.PrimaryScreenHeight - a.Bottom;
+        var (barTop, barH, _, _) = Taskbar.Now();
         Height = Math.Clamp(barH, 0, 40);   // тонкая панель задач (Windows 10, мелкие значки) — виджет не вылезает за неё
-        Top = a.Bottom + (barH - Height) / 2;
+        if (!peeking) Top = barTop + (barH - Height) / 2;
         // в фоне уточняем, где сейчас стоят значки (их могли закрепить/открыть). И когда спрятан (игра, трей) —
         // реже (раз в 5 с, см. Tick мини-плеера): иначе после игры виджет встал бы поверх её нового значка и потом прыгнул
         RefreshBusy();
@@ -276,7 +338,7 @@ public partial class BarWindow : Window
     {
         // прошлый запрос висит (Проводник завис) — новый не запускаем, иначе зависшие потоки копятся
         if (asking is { IsCompleted: false } || Clock.Now - busyAt < TimeSpan.FromSeconds(1.5)) return;
-        var scale = PresentationSource.FromVisual(this)?.CompositionTarget.TransformToDevice.M11 ?? 1;
+        var scale = Taskbar.Scale;   // не у окна: пока виджет ни разу не показали (панель спрятана), оно масштаба не знает
         var ask = Task.Run(() => ReadBusy(scale));
         asking = ask;
         // Windows не ответила за 2 с — не ждём, попробуем в следующий раз
@@ -336,10 +398,7 @@ public partial class BarWindow : Window
     {
         var tray = FindWindowEx(FindWindow("Shell_TrayWnd", null), IntPtr.Zero, "TrayNotifyWnd", null);
         if (tray != IntPtr.Zero && GetWindowRect(tray, out var r) && r.Left > 0)
-        {
-            var scale = PresentationSource.FromVisual(this)?.CompositionTarget.TransformToDevice.M11 ?? 1;
-            return r.Left / scale;
-        }
+            return r.Left / Taskbar.Scale;
         return SystemParameters.PrimaryScreenWidth - 290;
     }
 
@@ -352,7 +411,7 @@ public partial class BarWindow : Window
         finally { Dragging = false; }     // даже если DragMove упал — флаг не залипнет
         if (Left == before.X && Top == before.Y) { Clicked?.Invoke(); return; }
 
-        if (Top + Height / 2 < SystemParameters.WorkArea.Bottom - 4)
+        if (Top + Height / 2 < SystemParameters.PrimaryScreenHeight - Taskbar.Height - 4)
         {
             PulledOut?.Invoke(new Point(BodyLeft, Top));   // вытащили вверх
             return;

@@ -48,9 +48,6 @@ public partial class MiniWindow : Window
         return $"{s.Marquee}|{s.AnimSpeed}|{s.TaskbarControls}";
     }
 
-    // Высота панели задач снизу (0 — если панель не снизу)
-    static double TaskbarHeight => SystemParameters.PrimaryScreenHeight - SystemParameters.WorkArea.Bottom;
-
     public MiniWindow()
     {
         InitializeComponent();
@@ -91,7 +88,7 @@ public partial class MiniWindow : Window
         SystemParameters.StaticPropertyChanged += (_, e) =>
         {
             if (e.PropertyName != nameof(SystemParameters.WorkArea) || dragging) return;
-            if (dock == Side.Taskbar && TaskbarHeight <= 20)
+            if (dock == Side.Taskbar && Taskbar.Height <= 20)
             {
                 taskbarLost = true;
                 dock = Side.None;   // панели снизу больше нет — снова мини-плеер (в файл не пишем: как в LoadPos, при следующем запуске виджет вернётся)
@@ -100,13 +97,7 @@ public partial class MiniWindow : Window
                 Left = WantedLeft();   // сразу на место, а не лететь из-за экрана
                 return;
             }
-            if (taskbarLost && dock == Side.None && TaskbarHeight > 20)
-            {
-                taskbarLost = false;   // панель задач вернулась — возвращаем туда и виджет
-                dock = Side.Taskbar;
-                ApplySize();
-                return;
-            }
+            if (BackToTaskbar()) return;
             ApplySize();   // ApplySize поджимает окно под новый экран и переставляет виджет
         };
         // Спрятали окно — эквалайзер и бегущая строка останавливаются, показали — запускаются снова
@@ -136,6 +127,16 @@ public partial class MiniWindow : Window
             catch (Exception ex) { Dispatcher.BeginInvoke(() => System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(ex)); }
         };
         timer.Start();
+    }
+
+    // Панель задач вернулась — возвращаем туда и виджет
+    bool BackToTaskbar()
+    {
+        if (!taskbarLost || dock != Side.None || Taskbar.Height <= 20) return false;
+        taskbarLost = false;
+        dock = Side.Taskbar;
+        ApplySize();
+        return true;
     }
 
     void ShowTrack()
@@ -283,7 +284,7 @@ public partial class MiniWindow : Window
             var area = SystemParameters.WorkArea;
             var go = WantedLeft();
             var toWall = dock == Side.Right ? go == area.Right - Peek : dock == Side.Left && go == area.Left - Width + Peek;
-            lyrics.Follow(onBar ? bar! : this, !userHidden && !fullscreen && library == null && !PlayerMenu.IsOpen && (onBar || !gone && !tucked && !toWall), onBar ? 1 : Zoom.ScaleX);
+            lyrics.Follow(onBar ? bar! : this, !userHidden && !fullscreen && library == null && !PlayerMenu.IsOpen && (onBar ? bar!.IsVisible : !gone && !tucked && !toWall), onBar ? 1 : Zoom.ScaleX);
         }
         if (dragging) return;
 
@@ -292,14 +293,15 @@ public partial class MiniWindow : Window
         {
             SetTucked(false);
             Visibility = Visibility.Hidden;
-            var show = !userHidden && !fullscreen;
-            if (show && !bar.IsVisible) bar.Place();   // вернулись из игры / из трея — сначала на место: значки могли сдвинуться, пока нас не было
-            bar.Visibility = show ? Visibility.Visible : Visibility.Hidden;
+            bar.Allow(!userHidden && !fullscreen);
             // пока тащат — не трогаем; спрятан — панель задач опрашиваем реже (раз в 5 с, а не 1,5): в игре это лишняя работа,
             // но значки должны быть свежими, когда виджет вернётся
             if (!bar.Dragging && now - placedAt >= TimeSpan.FromSeconds(bar.IsVisible ? 1.5 : 5)) { placedAt = now; bar.Place(); }
             return;
         }
+
+        // Скрывающаяся панель задач места на экране не занимает, и о её возвращении Windows не сообщает — проверяем сами
+        if (taskbarLost && now - placedAt >= TimeSpan.FromSeconds(1.5)) { placedAt = now; if (BackToTaskbar()) return; }
 
         // Возвращаемся после игры: сначала делаем окно видимым, потом въезжаем
         var hide = userHidden || fullscreen;
@@ -461,7 +463,7 @@ public partial class MiniWindow : Window
                 bar.PulledOut += PullOutOfTaskbar;
             }
             bar.CustomLeft = barLeft;
-            if (!userHidden && !fullscreen) bar.Show();   // в игре / спрятан через трей — не мигаем, покажет Tick
+            bar.Allow(!userHidden && !fullscreen);   // в игре / спрятан через трей / панель спрятана — не мигаем
             bar.Place();
             bar.ShowTrack();
             // Мини-плеер убираем за экран. Visibility до первого показа не трогаем:
@@ -472,7 +474,7 @@ public partial class MiniWindow : Window
         }
         else
         {
-            bar?.Hide();
+            bar?.Allow(false);
             if (!gone) Visibility = Visibility.Visible;
             var scale = s.Size switch { 0 => 0.9, 2 => 1.15, _ => 1.0 };
             Zoom.ScaleX = Zoom.ScaleY = scale;
@@ -537,7 +539,8 @@ public partial class MiniWindow : Window
         var a = SystemParameters.WorkArea;
         var centerY = Top + Height / 2;
 
-        if (TaskbarHeight > 20 && centerY > a.Bottom)
+        var barH = Taskbar.Height;
+        if (barH > 20 && centerY > SystemParameters.PrimaryScreenHeight - barH)
         {
             // Опустили на панель задач — превращаемся в виджет внутри неё, там, где отпустили
             dock = Side.Taskbar;
@@ -545,6 +548,7 @@ public partial class MiniWindow : Window
             homeLeft = Math.Clamp(homeLeft, a.Left, a.Right - 310);
             SavePos();
             Settings.Set("TaskbarPosition", 3);   // «где отпустил»; заодно применит режим
+            if (Taskbar.Now().Hidden) bar!.Peek();
             return;
         }
         else
@@ -621,8 +625,8 @@ public partial class MiniWindow : Window
         {
             if (JsonSerializer.Deserialize<WindowPos>(File.ReadAllText(PosFile)) is { } p)
             {
-                dock = p.Dock == Side.Taskbar && TaskbarHeight <= 20 ? Side.None : p.Dock;
-                taskbarLost = p.Dock == Side.Taskbar && dock == Side.None;   // панели задач сейчас нет (автоскрытие, Проводник ещё не запустился) — вернём виджет, когда она появится
+                dock = p.Dock == Side.Taskbar && Taskbar.Height <= 20 ? Side.None : p.Dock;
+                taskbarLost = p.Dock == Side.Taskbar && dock == Side.None;   // панели задач сейчас нет (Проводник ещё не запустился) — вернём виджет, когда она появится
                 if ((dock is Side.Left or Side.Right) && !Wall(dock)) dock = Side.None;   // справа/слева теперь соседний монитор — стену не восстанавливаем
                 // запомненное место не поджимаем: на экран его вписывают WantedLeft и ApplySize
                 homeLeft = p.Left;
