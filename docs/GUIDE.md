@@ -55,8 +55,10 @@
   three sizes, a background from the album cover, four button styles, animation speed.
 - English and Russian interface, tray icon, starts with Windows (on by default, can be turned off).
 - **Tells you about new versions** — after it starts and then once a day TuneDock checks this repository's Releases. When there is a newer version,
-  you get one Windows notification, and the tray menu and Settings → System show it with a link to the download page.
-  Nothing is downloaded or installed by itself. Turn it off in Settings → System → *Check for updates*.
+  you get one Windows notification, and the tray menu shows it too; both open Settings → System.
+- **Updates with one click** — the *Update* button there downloads the new version from this repository's Releases, compares its SHA-256
+  with the one GitHub shows, replaces `TuneDock.exe` and restarts TuneDock (music in the built-in player stops). If something goes wrong, the old version stays.
+  Nothing is downloaded or installed until you click. To turn the check off: Settings → System → *Check for updates*.
 
 ## Requirements
 
@@ -106,7 +108,7 @@ The built-in Spotify has its own sign-in: the first time it opens so that you ca
   and loads song covers from Google's image servers. The built-in player is the YouTube Music website running in WebView2:
   like any browser tab, it connects to Google's servers, and Google sees what you play, the same as on the website.
 - To check for a new version, TuneDock asks `api.github.com` for the number of the latest TuneDock release about a minute after it starts and then once a day (if GitHub can't be reached, it tries again an hour later).
-  The request carries only the TuneDock version; like any website, GitHub sees your IP address.
+  The request carries only the TuneDock version; like any website, GitHub sees your IP address. The new version itself is downloaded from GitHub only when you click *Update*.
   Settings → System → *Check for updates* turns this off.
 - With *Song lyrics above the player* on (off by default), TuneDock asks `lrclib.net` for the lyrics of whatever is playing
   in Windows' media controls — any player, videos in your browser included — once it has played for a moment:
@@ -175,7 +177,7 @@ All the code is in [`src`](../src):
 | `Anim.cs` | animations |
 | `Fullscreen.cs` | detects games and fullscreen video |
 | `Tray.cs`, `Autostart.cs` | tray icon and its menu, *Start with Windows* |
-| `Updates.cs` | checks GitHub for a new version |
+| `Updates.cs`, `Updater.cs` | checks GitHub for a new version; downloads it and replaces the program |
 | `Lyrics.cs`, `LyricsWindow.xaml(.cs)` | song lyrics from LRCLIB and the panel above the player |
 | `Cache.cs` | playlists and songs saved on disk |
 | `App.xaml(.cs)` | shared styles, single instance, error log |

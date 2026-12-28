@@ -16,6 +16,15 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        // Мы — только что скачанная новая версия: встаём на место старой, запускаем себя оттуда и выходим
+        if (e.Args is ["--update", var pid, var target])
+        {
+            try { Updater.Replace(pid, target); }
+            catch (Exception ex) { Log(ex); }
+            Environment.Exit(0);
+            return;
+        }
+
         // Программа уже запущена — вторую копию не открываем.
         // Исключение — перезапуск после поломки отрисовки или падения: старая копия вот-вот закроется, ждём её до 5 с
         var crashed = e.Args.Contains("--crashed");

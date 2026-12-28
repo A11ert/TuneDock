@@ -9,12 +9,13 @@ public partial class SettingsWindow : Window
 {
     static SettingsWindow? instance;
 
-    // music — сразу на странице «Музыка» (подключить Spotify)
-    public static void Open(bool music = false)
+    // music — сразу на странице «Музыка» (подключить Spotify), system — «Система» (обновиться)
+    public static void Open(bool music = false, bool system = false)
     {
         instance ??= new SettingsWindow();
         instance.Show();
         if (music) instance.NavMusic.IsChecked = true;
+        if (system) instance.NavSystem.IsChecked = true;
         instance.Activate();
     }
 
@@ -29,13 +30,14 @@ public partial class SettingsWindow : Window
         KeyDown += (_, e) => { if (e.Key == Key.Escape) Close(); };
         PreviewKeyDown += OnRecordKey;
         Deactivated += (_, _) => StopRecording();   // ушли в другое окно, не нажав сочетание — отмена
-        Closed += (_, _) => { StopRecording(); instance = null; Settings.Changed -= Sync; Updates.Found -= ShowUpdate; Spotify.Changed -= SpotifyChanged; connecting?.Cancel(); };
+        Closed += (_, _) => { StopRecording(); instance = null; Settings.Changed -= Sync; Updates.Found -= ShowUpdate; Updater.Changed -= ShowUpdate; Spotify.Changed -= SpotifyChanged; connecting?.Cancel(); };
         Loaded += (_, _) =>
         {
             Connect(Root);
             Sync();
             Settings.Changed += Sync;   // настройку поменяли не здесь (например, перетащили виджет) — показываем новое
             Updates.Found += ShowUpdate;   // новая версия нашлась, пока окно открыто
+            Updater.Changed += ShowUpdate; // сколько скачано
             SpotifyId.Text = Spotify.ClientId;
             Spotify.Changed += SpotifyChanged;
         };
@@ -92,17 +94,23 @@ public partial class SettingsWindow : Window
         ShowSpotify();
     }
 
-    // Своя версия; есть новее — кнопка «Скачать …»
+    // Своя версия; есть новее — кнопка «Обновить» (кнопкой нельзя — «Скачать»: откроет страницу загрузки). Пока качаем, на ней проценты
     void ShowUpdate()
     {
         var v = Updates.Available;
-        VersionNote.Text = string.Format(Loc.T("VersionNow"), Updates.Current)
-                         + (v == null ? "" : " · " + string.Format(Loc.T("UpdateAvailable"), v));
-        UpdatePill.Visibility = v == null ? Visibility.Collapsed : Visibility.Visible;
-        UpdateButton.Content = string.Format(Loc.T("UpdateDownload"), v);
+        var loading = Updater.Percent >= 0;
+        VersionNote.Text = loading ? Loc.T("UpdateLoading")
+                         : string.Format(Loc.T("VersionNow"), Updates.Current)
+                           + (v == null ? "" : " · " + (Updater.Failed ? Loc.T("UpdateFailed") : string.Format(Loc.T("UpdateAvailable"), v)));
+        UpdatePill.Visibility = v == null && !loading ? Visibility.Collapsed : Visibility.Visible;
+        UpdateButton.Content = loading ? $"{Updater.Percent}%" : string.Format(Loc.T(Updates.CanInstall ? "UpdateInstall" : "UpdateDownload"), v);
+        UpdateButton.IsEnabled = !loading;
+        WhatsNew.Text = Loc.T(Updater.Failed ? "UpdatePage" : "WhatsNew");   // не вышло — эта же ссылка, чтобы скачать самому
+        WhatsNew.Visibility = v == null || loading ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    void OnUpdate(object s, RoutedEventArgs e) => Updates.OpenPage();
+    void OnUpdate(object s, RoutedEventArgs e) => Updates.Install();
+    void OnWhatsNew(object s, MouseButtonEventArgs e) => Updates.OpenPage();
 
     // Выйти из встроенного Spotify. Кнопка гаснет — видно, что нажалось (снова доступна, когда настройки откроют заново).
     // Сама по себе выключенная кнопка с нашим шаблоном не тускнеет — гасим вручную

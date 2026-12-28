@@ -15,7 +15,7 @@ static class Tray
     public static void Start(Action showLibrary, Action toggleMini, Action exit)
     {
         var menu = new ContextMenuStrip();
-        var update = menu.Items.Add("", null, (_, _) => Updates.OpenPage());   // «Доступна версия …» — только когда она есть
+        var update = menu.Items.Add("", null, (_, _) => SettingsWindow.Open(system: true));   // «Доступна версия …» — только когда она есть; там кнопка «Обновить»
         update.Font = new Font(update.Font, FontStyle.Bold);
         var playlists = menu.Items.Add("", null, (_, _) => showLibrary());
         var toggle = menu.Items.Add("", null, (_, _) => toggleMini());
@@ -38,7 +38,7 @@ static class Tray
 
         icon = new NotifyIcon { Icon = MakeIcon(), Text = "TuneDock", ContextMenuStrip = menu, Visible = true };
         icon.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) showLibrary(); };
-        icon.BalloonTipClicked += (_, _) => Updates.OpenPage();   // уведомление у нас одно — о новой версии
+        icon.BalloonTipClicked += (_, _) => SettingsWindow.Open(system: true);   // все наши уведомления — об обновлении
 
         // Тема панели задач сменилась — перерисовываем значок (только если цвет панели правда другой:
         // Theme.Changed приходит и на любую настройку, лишний раз новый значок не создаём)

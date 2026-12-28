@@ -23,7 +23,8 @@ or right in the taskbar, and plays YouTube Music or Spotify without a browser ta
    the file's SHA-256 is in the [release notes](https://github.com/A11ert/TuneDock/releases/latest).
 
 On Windows 11 there is nothing else to install. TuneDock starts with Windows; you can turn that off in **Settings → System**.
-To update, exit TuneDock and replace `TuneDock.exe` with the new one; your settings are kept.
+When a new version comes out, TuneDock tells you: click **Update** in **Settings → System**. Your settings are kept.
+Versions up to 1.2.1 have no such button: exit TuneDock and replace `TuneDock.exe` with the new one.
 
 ## What it can do
 

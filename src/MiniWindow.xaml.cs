@@ -109,7 +109,7 @@ public partial class MiniWindow : Window
         Loaded += async (_, _) =>
         {
             Tray.Start(ShowLibrary, () => userHidden = !userHidden, Exit);
-            Updates.Start();   // после значка: о новой версии сообщает он
+            Updates.Start(Exit);   // после значка: о новой версии сообщает он
             Lyrics.Start();
             lyrics = new LyricsWindow();
             Hotkey.Start(ToggleQuick);

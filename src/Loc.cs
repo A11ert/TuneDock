@@ -157,7 +157,12 @@ static class Loc
         ["VersionNow"] = ("Version {0}", "Версия {0}"),
         ["UpdateAvailable"] = ("Version {0} is available", "Доступна версия {0}"),
         ["UpdateDownload"] = ("Download {0}", "Скачать {0}"),
-        ["UpdateNotice"] = ("Click to open the download page", "Нажмите, чтобы открыть страницу загрузки"),
+        ["UpdateInstall"] = ("Update to {0}", "Обновить до {0}"),
+        ["UpdateLoading"] = ("Downloading. TuneDock will restart by itself", "Скачивается. TuneDock перезапустится сам"),
+        ["UpdateFailed"] = ("Couldn't update", "Не удалось обновить"),
+        ["UpdateNotice"] = ("Click to open Settings", "Нажмите, чтобы открыть настройки"),
+        ["WhatsNew"] = ("What's new", "Что нового"),
+        ["UpdatePage"] = ("Open the download page", "Открыть страницу загрузки"),
 
         // ♥ у песни встроенного YouTube Music
         ["Like"] = ("Like", "Нравится"),

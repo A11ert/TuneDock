@@ -514,7 +514,7 @@
                                 </StackPanel>
                             </DockPanel>
                         </Border>
-                        <!-- Новая версия на GitHub (раз в день). Нашлась — кнопка «Скачать» открывает страницу релиза -->
+                        <!-- Новая версия на GitHub (раз в день). Нашлась — кнопка «Обновить», а «Что нового» открывает страницу релиза -->
                         <Border Style="{StaticResource SettingCard}">
                             <DockPanel>
                                 <TextBlock Text="&#xE895;" Style="{StaticResource CardIcon}"/>
@@ -525,6 +525,8 @@
                                 <StackPanel VerticalAlignment="Center" Margin="0,0,12,0">
                                     <TextBlock Text="{DynamicResource L.CheckUpdates}" TextWrapping="Wrap"/>
                                     <TextBlock x:Name="VersionNote" Foreground="{DynamicResource Fg2}" FontSize="12" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                                    <TextBlock x:Name="WhatsNew" Foreground="{DynamicResource Accent}" FontSize="12" Cursor="Hand"
+                                               HorizontalAlignment="Left" Margin="0,2,0,0" MouseLeftButtonUp="OnWhatsNew" Visibility="Collapsed"/>
                                 </StackPanel>
                             </DockPanel>
                         </Border>
