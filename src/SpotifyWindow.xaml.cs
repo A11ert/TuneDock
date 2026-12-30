@@ -148,6 +148,7 @@ public partial class SpotifyWindow : Window
     public static async void SignOut()
     {
         Stop();
+        Resume.Forget(spotify: true);
         playing = null; TitlePlaying = false;
         // закрытый браузер ещё секунду-две выходит и держит файлы — ждём его
         for (var i = 0; i < 10; i++)
@@ -185,6 +186,7 @@ public partial class SpotifyWindow : Window
         await s.ready;
         var core = s.Web.CoreWebView2;
         var signedIn = (await core.CookieManager.GetCookiesAsync("https://open.spotify.com")).Any(c => c.Name == "sp_dc");   // есть у всех, кто вошёл
+        if (signedIn && !url.Contains("/search/")) Resume.Save(true, url);   // что включили из «Моей музыки»; выбранное на самом сайте не знаем
         core.Navigate(url);
         return signedIn;
     }

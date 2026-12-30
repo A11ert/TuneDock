@@ -71,6 +71,8 @@
 
 - **Click the mini player** (or left-click the ♪ tray icon) to open the library: volume, search and playlists.
   **Alt + ~** opens the same window at the mouse, with playback buttons — handy in games.
+- **Play when nothing is playing** (for example, right after you turn the computer on) starts the last song of the built-in player,
+  for YouTube Music together with its playlist. If there is no such song yet, the library opens.
 - **Right-click the tray icon** for *Show / hide mini player*, *Settings* and *Exit*. The gear in the library also opens Settings.
 - **YouTube Music:** in the library, click the **person icon**, sign in, and close the sign-in window. Your playlists appear in the library.
 - **Spotify:** choose it in Settings → Music, then click the **↗ icon** in the library. Sign in, pick music and close the window;
@@ -98,7 +100,7 @@ The built-in Spotify has its own sign-in: the first time it opens so that you ca
 ## Privacy
 
 - TuneDock has no server of its own and no telemetry.
-- Its data stays on your computer, in `%AppData%\TuneDock`: settings, window position, an error log, cached playlist and song lists,
+- Its data stays on your computer, in `%AppData%\TuneDock`: settings, window position, an error log, cached playlist and song lists, a link to the last song,
   song lyrics (`lyrics`, if you turn them on), the built-in player's browser profile (`webview`) with your YouTube Music sign-in cookies
   and, if you use the built-in Spotify, its own browser profile (`spotify-webview`) with your Spotify sign-in cookies. Do not share or copy that folder.
   The only other thing it writes is its *Start with Windows* entry in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
@@ -180,6 +182,7 @@ All the code is in [`src`](../src):
 | `Updates.cs`, `Updater.cs` | checks GitHub for a new version; downloads it and replaces the program |
 | `Lyrics.cs`, `LyricsWindow.xaml(.cs)` | song lyrics from LRCLIB and the panel above the player |
 | `Cache.cs` | playlists and songs saved on disk |
+| `Resume.cs` | *Play* starts the last song when nothing is playing |
 | `App.xaml(.cs)` | shared styles, single instance, error log |
 | `Loc.cs` | English and Russian texts |
 

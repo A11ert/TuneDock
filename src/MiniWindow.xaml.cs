@@ -108,6 +108,7 @@ public partial class MiniWindow : Window
         };
         Loaded += async (_, _) =>
         {
+            Resume.Choose = ShowLibrary;
             Tray.Start(ShowLibrary, () => userHidden = !userHidden, Exit);
             Updates.Start(Exit);   // после значка: о новой версии сообщает он
             Lyrics.Start();

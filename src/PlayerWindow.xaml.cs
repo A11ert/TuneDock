@@ -134,6 +134,7 @@ public partial class PlayerWindow : Window
             p.Web.CoreWebView2.Navigate("https://music.youtube.com/");
         }
         catch { }   // WebView2 не запустился — и входа в нём нет
+        Resume.Forget(spotify: false);   // в конце: до перехода страница ещё играла, и песня записалась бы снова
     }
 
     static int playId;   // номер последнего запуска: старые проверки не трогают новую песню
@@ -297,6 +298,9 @@ public partial class PlayerWindow : Window
         finally { checking = false; }
     }
 
+    static string WatchUrl(string video, string? list) =>
+        "https://music.youtube.com/watch?v=" + Uri.EscapeDataString(video) + (string.IsNullOrEmpty(list) ? "" : "&list=" + Uri.EscapeDataString(list));
+
     // Ссылка на песню, что сейчас на странице. YouTube Music играет и со страницы плейлиста или поиска (адрес тогда не /watch —
     // раньше такую застрявшую песню сторож заново не открывал), а /watch?list=… без песни открыл бы плейлист с первой песни.
     // null — страница не ответила, песни нет или идёт реклама
@@ -311,8 +315,7 @@ public partial class PlayerWindow : Window
             using var doc = System.Text.Json.JsonDocument.Parse(json);
             var r = doc.RootElement;
             if (r.ValueKind != System.Text.Json.JsonValueKind.Array || r[0].GetString() is not { Length: > 0 } v) return null;
-            var list = r[1].GetString();
-            return "https://music.youtube.com/watch?v=" + Uri.EscapeDataString(v) + (string.IsNullOrEmpty(list) ? "" : "&list=" + Uri.EscapeDataString(list));
+            return WatchUrl(v, r[1].GetString());
         }
         catch { return null; }
     }
@@ -338,11 +341,14 @@ public partial class PlayerWindow : Window
             var json = await Web.CoreWebView2.ExecuteScriptAsync(
                 $"(() => {{ window._lact = Math.max(window._lact || 0, Date.now() - {IdleMs()});" +
                 " const v = document.querySelector('video'), mp = document.querySelector('#movie_player');" +
-                " return [!!document.querySelector('ytmusic-you-there-renderer')?.closest('tp-yt-paper-dialog')?.opened, !!v && !v.paused, mp?.getDuration?.() || 0]; })()")
+                " const d = !document.querySelector('.ad-showing') && mp?.getVideoData?.();" +   // что играет (не реклама) — для Resume
+                " return [!!document.querySelector('ytmusic-you-there-renderer')?.closest('tp-yt-paper-dialog')?.opened, !!v && !v.paused, mp?.getDuration?.() || 0," +
+                " d && d.video_id || '', d && d.list || '']; })()")
                 .WaitAsync(TimeSpan.FromSeconds(3));
             using var doc = System.Text.Json.JsonDocument.Parse(json);
             var r = doc.RootElement;
             var (open, playing, length) = (r[0].GetBoolean(), r[1].GetBoolean(), r[2].GetDouble());
+            if (playing && r[3].GetString() is { Length: > 0 } id) Resume.Save(false, WatchUrl(id, r[4].GetString()));
             var appeared = open && !youThere;
             youThere = open;
             var idle = IdleMs();

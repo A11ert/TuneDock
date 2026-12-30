@@ -14,8 +14,11 @@ static class Media
 
     // null — ничего не играет, "" — трек без названия. Текст на нужном языке подставляется при чтении
     static string? rawTitle;
-    public static string Title => rawTitle == null ? Loc.T("NothingPlaying") : rawTitle == "" ? Loc.T("Untitled") : rawTitle;
+    public static string Title => rawTitle == null ? Loc.T(starting ? "Loading" : "NothingPlaying") : rawTitle == "" ? Loc.T("Untitled") : rawTitle;
     public static bool HasPlayer => rawTitle != null;   // есть ли плеер/песня (а не «ничего не играет»)
+    // Нажали «играть», а играть было нечего: Resume включает прошлую песню — пока её нет, пишем «Загружаю…»
+    static volatile bool starting;
+    public static bool Starting { get => starting; set { starting = value; Changed?.Invoke(); } }
     public static string RawTitle => rawTitle ?? "";   // название как есть, без «Ничего не играет»/«Без названия»; "" — песни нет
     public static string Artist { get; private set; } = "";
     public static BitmapImage? Cover { get; private set; }
@@ -759,7 +762,11 @@ static class Media
 
     // Кнопки: плеер мог закрыться, а мы ещё держим старую сессию — тогда вызов падает сразу, глушим
     static void Safe(Action a) { try { a(); } catch { } }
-    public static void PlayPause() => Safe(() => _ = session?.TryTogglePlayPauseAsync());
+    public static void PlayPause()
+    {
+        if (session is { } s) Safe(() => _ = s.TryTogglePlayPauseAsync());
+        else Resume.Start();   // ничего не играет — включаем прошлую песню
+    }
     public static void Next() => Safe(() => _ = session?.TrySkipNextAsync());
     public static void Previous() => Safe(() => _ = session?.TrySkipPreviousAsync());
     public static void Seek(TimeSpan to) => Safe(() => _ = session?.TryChangePlaybackPositionAsync(to.Ticks));
