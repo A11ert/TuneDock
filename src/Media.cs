@@ -90,6 +90,8 @@ static class Media
         bool CanShuffle, bool CanRepeat, bool CanSeek)
     {
         public bool Playing => Status == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+        // «Открыт»: песня загружена, а играет она или нет, Windows ещё не сказала (см. Sounding)
+        public bool Opened => Status == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Opened;
     }
     sealed record TimeState(TimeSpan Start, TimeSpan End, TimeSpan Position, DateTimeOffset Updated);
 
@@ -473,7 +475,7 @@ static class Media
             try { props = await shown.TryGetMediaPropertiesAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3)); }
             catch (TimeoutException) { throw; }
             catch { return ("«плеер закрылся»", true); }   // сессия закрыта — чтение из неё падает
-            var playing = tr.Playing;   // копия из событий плеера, а не GetPlaybackInfo (см. Tracked)
+            var playing = tr.Playing || Sounding(tr);   // копия из событий плеера, а не GetPlaybackInfo (см. Tracked)
             var song = props.Title + "|" + props.Artist;
             if (!string.IsNullOrEmpty(props.Title) && song != lastTrack) return ($"«{props.Title}»{(playing ? ", играет" : "")}", false);   // «пустую» между песнями не считаем
             // Пауза/игра — тоже по копии: так ловим только пропущенное нами обновление экрана. Если Windows не прислала само
@@ -529,11 +531,13 @@ static class Media
         var lost = chosen != null && sh?.Id == chosen && next?.Id != chosen;
         if (sh != null && (lost || next == null || !next.Playing && next != sh && next.From != sh))
         {
-            _ = Task.Delay(1500).ContinueWith(_ => { if (id == switchId) Attach(); });
+            Later(id);
             return;
         }
-        Attach();
+        if (!Attach(false)) Later(id);
     }
+
+    static void Later(int id) => _ = Task.Delay(1500).ContinueWith(_ => { if (id == switchId) Attach(); });
 
     // Какой плеер показывать: выбранный вручную; иначе главный, если играет; иначе любой играющий; иначе тот, что уже показан (если он ещё есть);
     // иначе главный или любой из той же программы. Состояние — по копиям из событий (не GetPlaybackInfo, см. Tracked)
@@ -556,7 +560,9 @@ static class Media
     // Attach зовут из разных потоков (UI, события Windows, отложенная смена) — по одному
     static readonly object attachLock = new();
 
-    static void Attach()
+    // empty = false — «ничего не играет» сразу не показывать: плеер мог закрыться уже после выбора в OnCurrentChanged
+    // (смена песни), тогда вернём false и подождём, как и там
+    static bool Attach(bool empty = true)
     {
         lock (attachLock)
         {
@@ -565,11 +571,13 @@ static class Media
             Tracked? t;
             try { t = Pick(); }
             catch { t = null; }   // служба Windows пропала посреди вызова — считаем, что ничего не играет
+            if (t == null && shownT != null && !empty) return false;
             shownT = t;
             session = t?.S;
         }
         // вне замка: Refresh может сразу дёрнуть UI-поток (обложка собирается через Dispatcher.Invoke), а Start зовёт Attach из UI-потока — была бы взаимная блокировка
         _ = Refresh();
+        return true;
     }
 
     // При смене песни события приходят пачкой из разных потоков — обновляем по одному, иначе потоки путают трек и обложку
@@ -651,7 +659,7 @@ static class Media
                 else if (!page.Known && Clock.Now - songAt > TimeSpan.FromSeconds(5)) Liked = null;   // так и не узнали — лучше без кнопки, чем с чужим состоянием
                 // Новая песня: сердечко на странице переключается на неё чуть позже, чем Windows узнаёт название, — перечитаем
                 if (IsEmbedded && lastTrack != song) RecheckLike();
-                IsPlaying = playingNow;
+                IsPlaying = playingNow || Sounding(tr);
                 CanShuffle = play?.CanShuffle == true;
                 CanRepeat = play?.CanRepeat == true;
                 Shuffle = play?.ShuffleActive ?? false;
@@ -764,7 +772,8 @@ static class Media
     static void Safe(Action a) { try { a(); } catch { } }
     public static void PlayPause()
     {
-        if (session is { } s) Safe(() => _ = s.TryTogglePlayPauseAsync());
+        // «Открыт», но звучит: «переключить» Windows поняла бы как «играть», и пауза не нажалась бы
+        if (session is { } s) Safe(() => _ = Sounding(shownT) ? s.TryPauseAsync() : s.TryTogglePlayPauseAsync());
         else Resume.Start();   // ничего не играет — включаем прошлую песню
     }
     public static void Next() => Safe(() => _ = session?.TrySkipNextAsync());
@@ -780,6 +789,10 @@ static class Media
     // Можно ли нажать «повтор»/«перемешать»: сам плеер умеет или играет наш встроенный YouTube Music
     public static bool ShuffleAvailable => CanShuffle || IsEmbedded;
     public static bool RepeatAvailable => CanRepeat || IsEmbedded;
+
+    // Первая песня после запуска: Windows иногда надолго оставляет встроенный YouTube Music в состоянии «открыт», хотя музыка уже
+    // звучит, — кнопка показывала «играть». Звук своей страницы мы слышим сами: звучит — значит, играет
+    static bool Sounding(Tracked? t) => t?.Play?.Opened == true && IsEmbedded && PlayerWindow.Sounds;
 
     // Перечитать, что играет: встроенный Spotify сменил песню в заголовке страницы позже, чем Windows сообщила о ней
     public static void Recheck() => _ = Task.Run(() => Refresh(false, false));

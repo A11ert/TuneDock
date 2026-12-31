@@ -60,7 +60,7 @@ public partial class PlayerWindow : Window
             if (e.Kind == CoreWebView2ScriptDialogKind.Beforeunload) e.Accept();
         };
         // Страница хоть раз звучала — браузер уже разрешил ей грузить музыку и спрятанной (см. KickPlay). Старый Runtime без события — не знаем
-        try { Web.CoreWebView2.IsDocumentPlayingAudioChanged += (_, _) => { if (Audible()) heard = true; }; } catch { }
+        try { Web.CoreWebView2.IsDocumentPlayingAudioChanged += (_, _) => { if (Sounds = Audible()) heard = true; Media.Recheck(); }; } catch { }
         Web.CoreWebView2.Navigate("https://music.youtube.com/");
         if (Left < -10000) HidePage(true);   // окно за экраном — страницу не рисуем
         tidy.Start();
@@ -140,6 +140,9 @@ public partial class PlayerWindow : Window
     static int playId;   // номер последнего запуска: старые проверки не трогают новую песню
     int kicking;         // какой запуск KickPlay ведёт первые ~40 с (0 — никакой) — сторож звука тогда не вмешивается
     bool heard;          // страница хоть раз звучала
+    // Звучит ли страница прямо сейчас (для Media: оно работает не в UI-потоке, а спрашивать браузер можно только из него)
+    static volatile bool sounds;
+    public static bool Sounds { get => sounds && IsRunning; private set => sounds = value; }
 
     bool Parked => Left < -10000 || WindowState == WindowState.Minimized;   // окно за экраном или свёрнуто — страницу никто не видит
 
